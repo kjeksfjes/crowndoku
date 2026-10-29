@@ -1,0 +1,206 @@
+<script setup lang="ts">
+import { ref, watch } from 'vue'
+import SheetDialog from './SheetDialog.vue'
+import { settings } from '../game/store'
+import { hapticsSupported } from '../game/audio'
+
+const props = defineProps<{ open: boolean; puzzleId: string | null; solved: number }>()
+const emit = defineEmits<{ close: []; reset: []; howTo: [] }>()
+const confirmReset = ref(false)
+
+watch(
+  () => props.open,
+  () => (confirmReset.value = false),
+)
+
+function doReset() {
+  confirmReset.value = false
+  emit('reset')
+  emit('close')
+}
+</script>
+
+<template>
+  <SheetDialog :open="open" title="Settings" @close="emit('close')">
+    <div class="group">
+      <label class="row">
+        <span class="row-text">
+          <span class="row-title">Sound</span>
+        </span>
+        <input v-model="settings.sound" type="checkbox" role="switch" class="switch" />
+      </label>
+      <label class="row" :class="{ muted: !settings.sound }">
+        <span class="row-title">Volume</span>
+        <input
+          v-model.number="settings.volume"
+          type="range"
+          min="0"
+          max="1"
+          step="0.05"
+          class="slider"
+          :disabled="!settings.sound"
+          :style="{ '--fill': `${settings.volume * 100}%` }"
+        />
+      </label>
+      <label class="row">
+        <span class="row-text">
+          <span class="row-title">Auto-cross</span>
+          <span class="row-sub">After a correct crown, cross out every cell it rules out.</span>
+        </span>
+        <input v-model="settings.autoEliminate" type="checkbox" role="switch" class="switch" />
+      </label>
+      <label v-if="hapticsSupported" class="row">
+        <span class="row-title">Vibration</span>
+        <input v-model="settings.haptics" type="checkbox" role="switch" class="switch" />
+      </label>
+    </div>
+
+    <div class="group">
+      <button type="button" class="row row-button" @click="emit('howTo')">
+        <span class="row-title">How to play</span>
+        <span aria-hidden="true" class="chev">›</span>
+      </button>
+      <div v-if="!confirmReset" class="row">
+        <span class="row-title">Restart this level</span>
+        <button type="button" class="btn btn-quiet small" @click="confirmReset = true">Reset</button>
+      </div>
+      <div v-else class="row confirm" role="alertdialog" aria-label="Confirm reset">
+        <span class="row-text">
+          <span class="row-title">Clear all marks?</span>
+          <span class="row-sub">Your crowns, crosses and undo history for this level will be removed.</span>
+        </span>
+        <span class="confirm-actions">
+          <button type="button" class="btn btn-quiet small" @click="confirmReset = false">Cancel</button>
+          <button type="button" class="btn btn-danger small" data-testid="confirm-reset" @click="doReset">Reset</button>
+        </span>
+      </div>
+    </div>
+
+    <p class="meta">
+      {{ solved }} {{ solved === 1 ? 'level' : 'levels' }} solved<span v-if="puzzleId"> · puzzle {{ puzzleId }}</span>
+    </p>
+  </SheetDialog>
+</template>
+
+<style scoped>
+.group {
+  background: var(--bg);
+  border-radius: 18px;
+  margin: 14px 0;
+  overflow: hidden;
+}
+.row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 14px 16px;
+  min-height: 56px;
+  cursor: pointer;
+}
+.row + .row {
+  border-top: 1px solid var(--line);
+}
+.row.muted {
+  opacity: 0.5;
+}
+.row-button {
+  appearance: none;
+  border: 0;
+  background: none;
+  width: 100%;
+  text-align: left;
+}
+.row-text {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+.row-title {
+  font-weight: 700;
+}
+.row-sub {
+  font-size: 0.82rem;
+  color: var(--ink-soft);
+  line-height: 1.35;
+}
+.chev {
+  font-size: 1.4rem;
+  color: var(--ink-faint);
+}
+.confirm {
+  flex-wrap: wrap;
+  cursor: default;
+}
+.confirm-actions {
+  display: flex;
+  gap: 8px;
+  margin-left: auto;
+}
+.small {
+  padding: 0.5rem 1rem;
+  font-size: 0.88rem;
+}
+.meta {
+  margin: 4px 0 0;
+  text-align: center;
+  font-size: 0.78rem;
+  color: var(--ink-faint);
+}
+
+.switch {
+  appearance: none;
+  flex: none;
+  width: 50px;
+  height: 30px;
+  border-radius: 999px;
+  background: #d9cfc1;
+  position: relative;
+  cursor: pointer;
+  transition: background-color 0.2s;
+  margin: 0;
+}
+.switch::after {
+  content: '';
+  position: absolute;
+  top: 3px;
+  left: 3px;
+  width: 24px;
+  height: 24px;
+  border-radius: 50%;
+  background: #fff;
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.2);
+  transition: transform 0.22s var(--ease-spring);
+}
+.switch:checked {
+  background: var(--gold);
+}
+.switch:checked::after {
+  transform: translateX(20px);
+}
+
+.slider {
+  appearance: none;
+  width: min(58%, 220px);
+  height: 6px;
+  border-radius: 999px;
+  background: linear-gradient(90deg, var(--gold) var(--fill), #d9cfc1 var(--fill));
+  cursor: pointer;
+}
+.slider::-webkit-slider-thumb {
+  appearance: none;
+  width: 24px;
+  height: 24px;
+  border-radius: 50%;
+  background: #fff;
+  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.25);
+}
+.slider::-moz-range-thumb {
+  width: 24px;
+  height: 24px;
+  border: 0;
+  border-radius: 50%;
+  background: #fff;
+  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.25);
+}
+</style>

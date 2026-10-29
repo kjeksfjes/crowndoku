@@ -1,0 +1,124 @@
+<script setup lang="ts">
+import { onMounted, ref, watch } from 'vue'
+import AppIcon from './AppIcon.vue'
+
+/** Native <dialog>: a bottom sheet on phones, a centred card on wider screens. */
+const props = defineProps<{ open: boolean; title: string }>()
+const emit = defineEmits<{ close: [] }>()
+const el = ref<HTMLDialogElement | null>(null)
+
+function sync() {
+  const d = el.value
+  if (!d) return
+  if (props.open && !d.open) d.showModal()
+  if (!props.open && d.open) d.close()
+}
+onMounted(sync)
+watch(() => props.open, sync)
+
+function onBackdrop(e: MouseEvent) {
+  if (e.target === el.value) emit('close')
+}
+</script>
+
+<template>
+  <dialog ref="el" class="sheet" :aria-label="title" @close="emit('close')" @click="onBackdrop">
+    <div class="sheet-body">
+      <header class="sheet-head">
+        <h2 tabindex="-1" autofocus>{{ title }}</h2>
+        <button type="button" class="close" aria-label="Close" @click="emit('close')">
+          <AppIcon name="close" />
+        </button>
+      </header>
+      <slot />
+    </div>
+  </dialog>
+</template>
+
+<style scoped>
+.sheet {
+  border: 0;
+  padding: 0;
+  margin: auto auto 0;
+  width: 100%;
+  max-width: 460px;
+  max-height: min(88dvh, 720px);
+  background: var(--surface);
+  color: var(--ink);
+  border-radius: 28px 28px 0 0;
+  box-shadow: var(--shadow-lg);
+  overflow: auto;
+}
+.sheet[open] {
+  animation: sheet-up 0.32s var(--ease-out);
+}
+.sheet::backdrop {
+  background: rgba(58, 42, 28, 0.34);
+  backdrop-filter: blur(3px);
+  -webkit-backdrop-filter: blur(3px);
+}
+.sheet[open]::backdrop {
+  animation: fade 0.25s ease-out;
+}
+.sheet-body {
+  padding: 20px 22px calc(22px + env(safe-area-inset-bottom));
+}
+.sheet-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 8px;
+}
+h2 {
+  outline: none;
+  margin: 0;
+  font-size: 1.3rem;
+  font-weight: 800;
+  letter-spacing: -0.01em;
+}
+.close {
+  appearance: none;
+  border: 0;
+  background: var(--surface-2);
+  border-radius: 50%;
+  width: 38px;
+  height: 38px;
+  display: grid;
+  place-items: center;
+  cursor: pointer;
+  color: var(--ink-soft);
+}
+.close .app-icon {
+  width: 18px;
+  height: 18px;
+}
+@media (min-width: 640px) {
+  .sheet {
+    margin: auto;
+    border-radius: 28px;
+  }
+  .sheet[open] {
+    animation: pop-in 0.28s var(--ease-out);
+  }
+  .sheet-body {
+    padding-bottom: 24px;
+  }
+}
+@keyframes sheet-up {
+  from {
+    transform: translateY(40px);
+    opacity: 0;
+  }
+}
+@keyframes pop-in {
+  from {
+    transform: scale(0.96) translateY(8px);
+    opacity: 0;
+  }
+}
+@keyframes fade {
+  from {
+    opacity: 0;
+  }
+}
+</style>

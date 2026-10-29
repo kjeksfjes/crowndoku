@@ -1,0 +1,116 @@
+import { describe, expect, it } from 'vitest'
+import { GestureRecognizer } from './gestures'
+
+// A 5×5 board of 40px cells.
+const CELL = 40
+const cellAt = (x: number, y: number) => {
+  const c = Math.floor(x / CELL)
+  const r = Math.floor(y / CELL)
+  return r >= 0 && r < 5 && c >= 0 && c < 5 ? r * 5 + c : null
+}
+const centre = (cell: number) => ({ x: (cell % 5) * CELL + 20, y: Math.floor(cell / 5) * CELL + 20 })
+
+function setup() {
+  const log: string[] = []
+  const g = new GestureRecognizer(
+    {
+      tap: (c) => log.push(`tap ${c}`),
+      doubleTap: (c) => log.push(`double ${c}`),
+      dragStart: (c) => log.push(`start ${c}`),
+      dragEnter: (c) => log.push(`enter ${c}`),
+      dragEnd: () => log.push('end'),
+    },
+    cellAt,
+    { doubleTapMs: 300 },
+  )
+  const press = (cell: number, time: number, id = 1) => {
+    g.down({ pointerId: id, ...centre(cell), time })
+    g.up({ pointerId: id })
+  }
+  return { g, log, press }
+}
+
+describe('GestureRecognizer', () => {
+  it('fires a tap immediately on pointer-down', () => {
+    const { g, log } = setup()
+    g.down({ pointerId: 1, ...centre(7), time: 0 })
+    expect(log).toEqual(['tap 7'])
+  })
+
+  it('recognises a double tap within the interval', () => {
+    const { log, press } = setup()
+    press(7, 0)
+    press(7, 250)
+    expect(log).toEqual(['tap 7', 'double 7'])
+  })
+
+  it('treats slow or different-cell presses as separate taps', () => {
+    const { log, press } = setup()
+    press(7, 0)
+    press(7, 400)
+    press(8, 450)
+    expect(log).toEqual(['tap 7', 'tap 7', 'tap 8'])
+  })
+
+  it('does not chain a third press into another double tap', () => {
+    const { log, press } = setup()
+    press(7, 0)
+    press(7, 100)
+    press(7, 200)
+    expect(log).toEqual(['tap 7', 'double 7', 'tap 7'])
+  })
+
+  it('ignores jitter inside the start cell', () => {
+    const { g, log } = setup()
+    g.down({ pointerId: 1, x: 37, y: 20, time: 0 })
+    g.move({ pointerId: 1, x: 42, y: 20, time: 10 }) // crosses into the next cell by 2px, under the slop
+    g.up({ pointerId: 1 })
+    expect(log).toEqual(['tap 0'])
+  })
+
+  it('turns movement across cells into a drag that visits every crossed cell', () => {
+    const { g, log } = setup()
+    g.down({ pointerId: 1, ...centre(0), time: 0 })
+    g.move({ pointerId: 1, ...centre(4), time: 16 }) // one fast swipe across the row
+    g.up({ pointerId: 1 })
+    expect(log).toEqual(['tap 0', 'start 0', 'enter 1', 'enter 2', 'enter 3', 'enter 4', 'end'])
+  })
+
+  it('a drag cancels a pending double tap', () => {
+    const { g, log, press } = setup()
+    g.down({ pointerId: 1, ...centre(0), time: 0 })
+    g.move({ pointerId: 1, ...centre(1), time: 10 })
+    g.up({ pointerId: 1 })
+    press(1, 100)
+    expect(log.at(-1)).toBe('tap 1')
+  })
+
+  it('the second press of a double tap never starts a drag', () => {
+    const { g, log, press } = setup()
+    press(0, 0)
+    g.down({ pointerId: 1, ...centre(0), time: 100 })
+    g.move({ pointerId: 1, ...centre(3), time: 120 })
+    g.up({ pointerId: 1 })
+    expect(log).toEqual(['tap 0', 'double 0'])
+  })
+
+  it('cancellation ends the drag and forgets the pending double tap', () => {
+    const { g, log, press } = setup()
+    g.down({ pointerId: 1, ...centre(0), time: 0 })
+    g.move({ pointerId: 1, ...centre(1), time: 10 })
+    g.cancel({ pointerId: 1 })
+    expect(log.at(-1)).toBe('end')
+    press(0, 50)
+    expect(log.at(-1)).toBe('tap 0')
+  })
+
+  it('ignores a second finger and presses outside the grid', () => {
+    const { g, log } = setup()
+    g.down({ pointerId: 1, ...centre(0), time: 0 })
+    expect(g.down({ pointerId: 2, ...centre(9), time: 5 })).toBe(false)
+    g.move({ pointerId: 2, ...centre(12), time: 6 })
+    g.up({ pointerId: 1 })
+    expect(g.down({ pointerId: 3, x: 500, y: 500, time: 10 })).toBe(false)
+    expect(log).toEqual(['tap 0'])
+  })
+})

@@ -1,0 +1,125 @@
+# Crowndoku
+
+A calm, procedurally generated logic puzzle. Place one crown in every row, every column and every colored region – and crowns may never touch, not even diagonally. Every puzzle has exactly one solution, and every puzzle can be solved by logic alone.
+
+Built with Vue 3 (`<script setup>`), TypeScript and Vite. No backend, no runtime dependencies besides Vue, no audio files.
+
+## Commands
+
+```sh
+npm install          # installs from public npm (pinned in .npmrc)
+npm run dev          # dev server on http://localhost:5173
+npm run build        # type-check + production build into dist/
+npm run preview      # serve the production build
+
+npm test             # Vitest: engine, generator, session, gestures, persistence, hints
+npm run test:e2e     # Playwright: real gestures in desktop Chrome and Pixel 7 touch emulation
+npm run bench        # generator surveys in scripts/ (difficulty supply, long level runs)
+```
+
+Playwright uses the system Google Chrome (`channel: 'chrome'`) and starts its own dev server on port 5179.
+
+## How to play
+
+| Input | Action |
+| --- | --- |
+| Tap / click | Toggle a cross (✕) on a cell |
+| Drag | Cross out every cell you pass (starting on a ✕ erases instead) |
+| Double-tap / double-click | Place or remove a crown |
+| Arrow keys, Space/X, Enter/C, Backspace | Keyboard play on the board |
+| Ctrl/⌘+Z or U, H | Undo, hint |
+
+A crown is checked against the solution the instant it is placed. A wrong crown never stays on the board: it flashes as a red ✕ and settles into a normal cross. *Auto-cross* (on by default) shows every cell a correct crown rules out.
+
+## Architecture
+
+```
+src/
+  engine/            pure TypeScript, no DOM, runs in the worker and in tests
+    rng.ts           seeded PRNG (mulberry32) + seed mixing
+    rules.ts         geometry, region connectivity, rule validation
+    solver.ts        exact solution counter (proves uniqueness)
+    logic.ts         human-style deduction engine (difficulty + hints)
+    difficulty.ts    rating → label
+    generator.ts     generation pipeline, GENERATOR_VERSION
+    progression.ts   level number → size, target difficulty, seed
+    hints.ts         next helpful step from the player's board
+  game/
+    session.ts       framework-free board state: marks, transactions, undo
+    gestures.ts      tap / double-tap / drag recognizer (DOM-free)
+    persistence.ts   versioned localStorage save + validation
+    audio.ts         Web Audio synthesis, haptics
+    levels.ts        generateLevel(level) with deterministic backup seeds
+    store.ts         Vue store: wires session to sound, timer, hints, saves
+  worker/            generator Web Worker + promise client with prefetch cache
+  components/        Vue UI (board, cells, bars, sheets, completion)
+  ui/palette.ts      region colors, assigned for maximum neighbour contrast
+```
+
+The layers depend one way: `engine` knows nothing about the game, `game/session` knows nothing about Vue, and only `store.ts` and the components touch Vue.
+
+**State model.** The session stores only player intent: a mark per cell (empty, cross, crown) and a transaction history. Automatic crosses are *derived* from the crowns whenever the setting is on, so undoing a crown, toggling the setting or reloading can never leave stale auto-crosses behind. Every user action is one transaction (`tap`, `drag`, `crown`, `uncrown`, `miss`, `hint`); undo reverts exactly one.
+
+**Gestures.** A tap acts on pointer-down, so crosses appear with no delay. A second press on the same cell within 320 ms is a double tap: the session rolls back the provisional cross from the first press and toggles the crown, so a double tap never leaves an ✕ behind. Crossing into another cell (past an 8 px slop) turns the press into a drag; fast swipes are sampled along the segment so no cell is skipped, and the start cell's tap is folded into the drag's transaction. Pointer capture keeps a drag alive outside the board, and cancellation commits what was drawn. Hit-testing is arithmetic on the grid's bounding box, not `elementFromPoint`.
+
+## Puzzle generation
+
+`generatePuzzle({ size, seed, difficulty })` runs up to a fixed number of attempts. Attempt *k* uses its own RNG seeded from `(seed, size, difficulty, k, GENERATOR_VERSION)`, so results are reproducible.
+
+1. **Solution.** Randomised backtracking places one crown per row and column with no two in adjacent rows within one column of each other.
+2. **Regions.** Each crown seeds a region. Regions grow one cell at a time, picked with weights that favour small regions (balance), using a random growth rate per region (size variety) and a random "snakiness" that prefers frontier cells with few same-region neighbours (arms and bends instead of blobs).
+3. **Uniqueness.** The exact solver (`solver.ts`) searches row by row with column/region bitmasks, the touch rule and a reachability prune, stopping at two solutions. While a second solution S′ exists, the generator takes a crown cell of S′ that is not an intended crown and hands it to a neighbouring region, which then contains two S′ crowns, so S′ dies. If that cell is a cut vertex, the orphaned piece goes with it; both regions stay connected and the intended solution survives every move. The loop is bounded (12·N steps).
+4. **Shape filter.** Rejects boards with too many single-cell regions, an oversized region, or a straight full-length stripe.
+5. **Logical rating.** The board must be solvable by the deduction engine without guessing, otherwise it is rejected.
+6. **Final gate.** `verifyPuzzle` re-checks every invariant independently (connected regions, valid solution, exactly one solution, and that solution equals the stored one) before anything leaves the generator.
+
+If no attempt matches the requested difficulty, the closest valid puzzle is returned with its **true** label and `fallback: true`. If no valid puzzle was produced at all, a `GenerationError` is thrown, and `generateLevel` then tries up to three derived backup seeds (still deterministic). `generatePuzzle` also accepts an optional `timeLimitMs`, but the game doesn't use it: a wall-clock limit would make the puzzle depend on device speed, and the fixed attempt budget already bounds the work.
+
+Typical cost: 0.3 ms per attempt at 5×5 and about 2 ms at 10×10. Levels 1–260 all generate at their target difficulty with zero fallbacks; the slowest took about 0.6 s, in the worker, usually prefetched while you solve the previous level.
+
+`GENERATOR_VERSION` must be bumped whenever a change alters output. Saves record the version; a save from another version starts that level fresh instead of restoring marks onto a different board. While a level is still loading, the pending save is kept, and saves are deferred until a drag finishes.
+
+## Difficulty rating
+
+`logic.ts` solves on a candidate grid, always applying the easiest technique that makes progress:
+
+1. **single** – a row, column or region has one open cell left.
+2. **confinement** – a region's open cells lie in one row/column (so the rest of that line is out), or a line's open cells lie in one region (so the rest of that region is out).
+3. **neighborhood** – a crown on a cell would wipe out every open cell of another row, column or region, so that cell is out.
+4. **hallSet** – *k* regions whose open cells fit in *k* rows (or columns) own those lines, so everything else in them is out. The same applies in mirror form. Only *k* ≤ half the open units is searched, because a group of size *k* in one direction is the complement of a group of size *m − k* in the other.
+5. **forcing** – assume a crown, propagate techniques 1–4, find a contradiction, and so eliminate the cell.
+
+The label (`difficulty.ts`) comes from the hardest technique needed and how often:
+
+| Label | Requirement |
+| --- | --- |
+| intro | ≤ 6×6, singles and confinement, at most one neighborhood step |
+| easy | at most 2 (≤ 6×6) or 3 neighborhood steps, no group reasoning |
+| medium | more neighborhood steps, or one hall set on a board below 8×8 |
+| hard | hall sets |
+| expert | at least one forcing step |
+
+This is a documented approximation of human difficulty. It ignores how *visible* a deduction is (a neighborhood step on a 2-cell region is easier to spot than on a sprawling one). New techniques slot into `FINDERS` in `logic.ts`, and thresholds were tuned with `npm run bench`.
+
+**Progression** (`progression.ts`): 5×5 intro → 6×6 intro → 6/7 easy → 7×7 medium → 8×8 medium → 8×8 hard / 9×9 medium → 9×9 hard with expert every fifth level → from level 60 a repeating mix of 9×9 and 10×10 hard/expert. Each stage cycles a short pattern with breather levels. Level seeds are `mixSeed(salt, level)`, so level *n* is the same puzzle for everyone.
+
+## Hints
+
+A hint never guesses. First, if one of your crosses covers a crown cell, it says so by **row**, without revealing the cell. Otherwise the deduction engine runs from your board (correct crowns plus your crosses) and the easiest available step is highlighted and explained in words. *Apply* performs it as one undoable step. Only if no deduction exists, which hasn't been observed since every puzzle is logically solvable, is a crown revealed. Hint use is counted per board state.
+
+## Persistence
+
+One versioned JSON document in `localStorage` holds settings, the current level, completed levels (time, mistakes, hints) and the active game: level, seed, generator version, marks as a digit string, compact undo history, counters and elapsed time. The puzzle itself is not stored; it is regenerated from its seed and the save is validated against it. Crowns must be solution cells, marks must fit the board, and the history must replay back consistently. A broken history is dropped on its own; anything else invalid starts the level fresh. Storage failures (private mode, quota) are logged and the game keeps running.
+
+## Sound
+
+Every effect is synthesised with the Web Audio API: a filtered tick for crosses, a rate-limited softer tick while dragging, a two-note bell chime for a correct crown, a muted falling tone for a miss, a soft pop for undo, and a four-note arpeggio over a gentle chord for completion. Chimes run through a short, dark echo. The audio context starts on the first user gesture. Volume and mute are saved, and haptics (Vibration API) are used where available.
+
+## Known limitations
+
+- **iOS:** Safari has no Vibration API, so there are no haptics. Web Audio is silenced by the hardware mute switch.
+- **WebKit not tested automatically:** the Playwright WebKit browser isn't installed here, so touch is covered by Chrome's mobile emulation and real CDP touch events. Real-device testing on iPhone is still worth doing.
+- **No dark theme yet.** The palette is tuned for a warm light theme.
+- **Generation time on slow devices:** the worst level seen took about 0.6 s on a laptop. A low-end phone may take a few seconds for an occasional 10×10 expert level, but this happens in the worker, usually while you solve the previous level, and a spinner covers any wait.
+- **Difficulty is an approximation:** see above. Expert puzzles depend on forcing steps, which are rare on small boards, so expert appears only from 9×9.
+- **Undo history** is capped at 400 steps per level.

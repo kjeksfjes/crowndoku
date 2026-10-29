@@ -1,0 +1,322 @@
+import type { Board, DifficultyRating, Technique } from './types'
+import { neighbors8, regionCells } from './rules'
+
+/**
+ * Human-style logical solver.
+ *
+ * It works on a candidate grid and applies one deduction at a time, always
+ * choosing the easiest technique that makes progress. The hardest technique it
+ * needed is the puzzle's difficulty; the same deductions power the hint system.
+ *
+ * Techniques, easiest first:
+ *  1. single        – a row, column or region has exactly one open cell left.
+ *  2. confinement   – a region's open cells all lie in one row/column (so the
+ *                     rest of that row/column is out), or a row's/column's open
+ *                     cells all lie in one region (so the rest of that region is out).
+ *  3. neighborhood  – a crown on a cell would wipe out every open cell of some
+ *                     other row, column or region, so that cell is out.
+ *  4. hallSet       – k regions whose open cells fit inside k rows (or columns)
+ *                     own those rows; everything else in them is out. Also the
+ *                     mirror: k rows confined to k regions.
+ *  5. forcing       – assuming a crown on a cell and propagating techniques 1–4
+ *                     leads to a contradiction, so that cell is out.
+ *
+ * Units are numbered: rows 0..N-1, columns N..2N-1, regions 2N..3N-1.
+ */
+
+export const TECHNIQUES: Technique[] = ['single', 'confinement', 'neighborhood', 'hallSet', 'forcing']
+const TECHNIQUE_WEIGHT: Record<Technique, number> = {
+  single: 1,
+  confinement: 3,
+  neighborhood: 6,
+  hallSet: 12,
+  forcing: 30,
+}
+
+export type UnitKind = 'row' | 'column' | 'region'
+
+export interface Deduction {
+  technique: Technique
+  /** Cell that must hold a crown. */
+  place?: number
+  /** Cells that cannot hold a crown. */
+  eliminate: number[]
+  /** Units the reasoning is about (shown highlighted in hints). */
+  units: number[]
+  /** Units that lose cells as a consequence (for hallSet/confinement). */
+  targetUnits?: number[]
+  /** For neighborhood/forcing: the cell being tested. */
+  probe?: number
+}
+
+export interface LogicContext {
+  size: number
+  regions: readonly number[]
+  unitCells: number[][]
+  /** Units of each cell: [row, column, region]. */
+  cellUnits: [number, number, number][]
+}
+
+export interface LogicState {
+  cand: Uint8Array
+  crown: Uint8Array
+  done: Uint8Array
+}
+
+export function createContext(board: Board): LogicContext {
+  const { size, regions } = board
+  const unitCells: number[][] = []
+  for (let r = 0; r < size; r++) unitCells.push(Array.from({ length: size }, (_, c) => r * size + c))
+  for (let c = 0; c < size; c++) unitCells.push(Array.from({ length: size }, (_, r) => r * size + c))
+  unitCells.push(...regionCells(board))
+  const cellUnits = regions.map(
+    (id, cell) => [Math.floor(cell / size), size + (cell % size), 2 * size + id] as [number, number, number],
+  )
+  return { size, regions, unitCells, cellUnits }
+}
+
+export function unitKind(ctx: LogicContext, unit: number): UnitKind {
+  return unit < ctx.size ? 'row' : unit < 2 * ctx.size ? 'column' : 'region'
+}
+
+/** Index of the unit within its kind (row number, column number, region id). */
+export const unitIndex = (ctx: LogicContext, unit: number) => unit % ctx.size
+
+export function createState(ctx: LogicContext): LogicState {
+  const n = ctx.size * ctx.size
+  return { cand: new Uint8Array(n).fill(1), crown: new Uint8Array(n), done: new Uint8Array(3 * ctx.size) }
+}
+
+export const cloneState = (s: LogicState): LogicState => ({
+  cand: s.cand.slice(),
+  crown: s.crown.slice(),
+  done: s.done.slice(),
+})
+
+/** Cells a crown on `cell` rules out, restricted to current candidates. */
+function crownEliminations(ctx: LogicContext, state: LogicState, cell: number): number[] {
+  const out = new Set<number>()
+  for (const u of ctx.cellUnits[cell]) for (const c of ctx.unitCells[u]) if (state.cand[c]) out.add(c)
+  for (const c of neighbors8(cell, ctx.size)) if (state.cand[c]) out.add(c)
+  out.delete(cell)
+  return [...out]
+}
+
+export function placeCrown(ctx: LogicContext, state: LogicState, cell: number) {
+  for (const c of crownEliminations(ctx, state, cell)) state.cand[c] = 0
+  state.cand[cell] = 0
+  state.crown[cell] = 1
+  for (const u of ctx.cellUnits[cell]) state.done[u] = 1
+}
+
+export function applyDeduction(ctx: LogicContext, state: LogicState, d: Deduction) {
+  for (const c of d.eliminate) state.cand[c] = 0
+  if (d.place !== undefined) placeCrown(ctx, state, d.place)
+}
+
+export const isSolved = (_ctx: LogicContext, state: LogicState) => state.done.every(Boolean)
+
+/** A unit that still needs a crown but has no open cells left. */
+export function hasContradiction(ctx: LogicContext, state: LogicState): boolean {
+  for (let u = 0; u < ctx.unitCells.length; u++) {
+    if (state.done[u]) continue
+    if (!ctx.unitCells[u].some((c) => state.cand[c])) return true
+  }
+  return false
+}
+
+function openCells(ctx: LogicContext, state: LogicState, unit: number): number[] {
+  return ctx.unitCells[unit].filter((c) => state.cand[c])
+}
+
+/** Bitmask of the units of `kind` (0 row, 1 column, 2 region) that `cells` touch. */
+function unitMask(ctx: LogicContext, cells: readonly number[], kind: 0 | 1 | 2): number {
+  let mask = 0
+  for (const c of cells) mask |= 1 << unitIndex(ctx, ctx.cellUnits[c][kind])
+  return mask
+}
+
+const popcount = (x: number) => {
+  let n = 0
+  while (x) {
+    x &= x - 1
+    n++
+  }
+  return n
+}
+
+const bitIndices = (mask: number) => {
+  const out: number[] = []
+  for (let i = 0; mask; i++, mask >>>= 1) if (mask & 1) out.push(i)
+  return out
+}
+
+function findSingle(ctx: LogicContext, state: LogicState): Deduction | null {
+  // Regions first: "this region has one cell left" reads most naturally.
+  const order = [...ctx.unitCells.keys()].sort((a, b) => Number(b >= 2 * ctx.size) - Number(a >= 2 * ctx.size))
+  for (const u of order) {
+    if (state.done[u]) continue
+    const open = openCells(ctx, state, u)
+    if (open.length === 1) return { technique: 'single', place: open[0], eliminate: [], units: [u] }
+  }
+  return null
+}
+
+function findConfinement(ctx: LogicContext, state: LogicState): Deduction | null {
+  const n = ctx.size
+  // A region whose open cells share one row/column claims that row/column.
+  for (let id = 0; id < n; id++) {
+    const u = 2 * n + id
+    if (state.done[u]) continue
+    const open = openCells(ctx, state, u)
+    for (const kind of [0, 1] as const) {
+      const mask = unitMask(ctx, open, kind)
+      if (popcount(mask) !== 1) continue
+      const line = bitIndices(mask)[0] + kind * n
+      const eliminate = openCells(ctx, state, line).filter((c) => ctx.regions[c] !== id)
+      if (eliminate.length) return { technique: 'confinement', eliminate, units: [u], targetUnits: [line] }
+    }
+  }
+  // A row/column whose open cells sit in one region owns that region.
+  for (let line = 0; line < 2 * n; line++) {
+    if (state.done[line]) continue
+    const open = openCells(ctx, state, line)
+    const mask = unitMask(ctx, open, 2)
+    if (popcount(mask) !== 1) continue
+    const region = 2 * n + bitIndices(mask)[0]
+    const lineSet = new Set(ctx.unitCells[line])
+    const eliminate = openCells(ctx, state, region).filter((c) => !lineSet.has(c))
+    if (eliminate.length) return { technique: 'confinement', eliminate, units: [line], targetUnits: [region] }
+  }
+  return null
+}
+
+function findNeighborhood(ctx: LogicContext, state: LogicState): Deduction | null {
+  const n = ctx.size
+  const open: number[][] = ctx.unitCells.map((_, u) => (state.done[u] ? [] : openCells(ctx, state, u)))
+  for (let cell = 0; cell < n * n; cell++) {
+    if (!state.cand[cell]) continue
+    const wiped = new Set(crownEliminations(ctx, state, cell))
+    const own = ctx.cellUnits[cell]
+    for (let u = 0; u < ctx.unitCells.length; u++) {
+      if (state.done[u] || own.includes(u)) continue
+      if (open[u].every((c) => wiped.has(c))) {
+        return { technique: 'neighborhood', eliminate: [cell], units: [u], probe: cell }
+      }
+    }
+  }
+  return null
+}
+
+function* combinations(items: readonly number[], k: number, start = 0, acc: number[] = []): Generator<number[]> {
+  if (acc.length === k) {
+    yield acc.slice()
+    return
+  }
+  for (let i = start; i <= items.length - (k - acc.length); i++) {
+    acc.push(items[i])
+    yield* combinations(items, k, i + 1, acc)
+    acc.pop()
+  }
+}
+
+function findHallSet(ctx: LogicContext, state: LogicState): Deduction | null {
+  const n = ctx.size
+  // Groups: k units of kind A whose open cells span exactly k units of kind B.
+  // Then those k B-units belong to the A-group; other A cells inside them are out.
+  // Checking k up to half the open units suffices: a group of size k in one
+  // direction is equivalent to the complementary group in the mirror direction.
+  const pairs: [0 | 1 | 2, 0 | 1 | 2][] = [
+    [2, 0],
+    [2, 1],
+    [0, 2],
+    [1, 2],
+  ]
+  for (const [a, b] of pairs) {
+    const aUnits = Array.from({ length: n }, (_, i) => a * n + i).filter((u) => !state.done[u])
+    const masks = new Map(aUnits.map((u) => [u, unitMask(ctx, openCells(ctx, state, u), b)]))
+    const maxK = Math.floor(aUnits.length / 2)
+    for (let k = 2; k <= maxK; k++) {
+      for (const group of combinations(aUnits, k)) {
+        let mask = 0
+        for (const u of group) mask |= masks.get(u)!
+        if (popcount(mask) !== k) continue
+        const groupSet = new Set(group)
+        const targets = bitIndices(mask).map((i) => b * n + i)
+        const eliminate: number[] = []
+        for (const t of targets) {
+          for (const c of openCells(ctx, state, t)) if (!groupSet.has(ctx.cellUnits[c][a])) eliminate.push(c)
+        }
+        if (eliminate.length) return { technique: 'hallSet', eliminate, units: group, targetUnits: targets }
+      }
+    }
+  }
+  return null
+}
+
+type Finder = (ctx: LogicContext, state: LogicState) => Deduction | null
+const BASIC_FINDERS: Finder[] = [findSingle, findConfinement, findNeighborhood, findHallSet]
+
+/** Propagates techniques 1–4. Returns false on contradiction. */
+function propagate(ctx: LogicContext, state: LogicState): boolean {
+  for (;;) {
+    if (hasContradiction(ctx, state)) return false
+    if (isSolved(ctx, state)) return true
+    let d: Deduction | null = null
+    for (const f of BASIC_FINDERS) if ((d = f(ctx, state))) break
+    if (!d) return true
+    applyDeduction(ctx, state, d)
+  }
+}
+
+function findForcing(ctx: LogicContext, state: LogicState): Deduction | null {
+  for (let cell = 0; cell < ctx.size * ctx.size; cell++) {
+    if (!state.cand[cell]) continue
+    const trial = cloneState(state)
+    placeCrown(ctx, trial, cell)
+    if (!propagate(ctx, trial)) return { technique: 'forcing', eliminate: [cell], units: [], probe: cell }
+  }
+  return null
+}
+
+const FINDERS: Finder[] = [...BASIC_FINDERS, findForcing]
+
+/** The easiest deduction available, or null if the solver is stuck. */
+export function nextDeduction(ctx: LogicContext, state: LogicState): Deduction | null {
+  for (const f of FINDERS) {
+    const d = f(ctx, state)
+    if (d) return d
+  }
+  return null
+}
+
+export interface LogicalSolveResult {
+  solved: boolean
+  rating: DifficultyRating
+  /** Crown cells in the logical solution (when solved). */
+  crowns: number[]
+}
+
+/** Solves from scratch using only logic. `solved: false` means guessing is required. */
+export function solveLogically(board: Board): LogicalSolveResult {
+  const ctx = createContext(board)
+  const state = createState(ctx)
+  const counts: Record<Technique, number> = { single: 0, confinement: 0, neighborhood: 0, hallSet: 0, forcing: 0 }
+  let hardest = 0
+  let solved = false
+  for (;;) {
+    if (isSolved(ctx, state)) {
+      solved = true
+      break
+    }
+    if (hasContradiction(ctx, state)) break
+    const d = nextDeduction(ctx, state)
+    if (!d) break
+    counts[d.technique]++
+    hardest = Math.max(hardest, TECHNIQUES.indexOf(d.technique))
+    applyDeduction(ctx, state, d)
+  }
+  const score = TECHNIQUES.reduce((sum, t) => sum + counts[t] * TECHNIQUE_WEIGHT[t], 0)
+  const crowns = [...state.crown.keys()].filter((c) => state.crown[c])
+  return { solved, rating: { hardest: TECHNIQUES[hardest], counts, score }, crowns }
+}

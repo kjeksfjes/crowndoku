@@ -1,0 +1,162 @@
+import { expect, test } from '@playwright/test'
+import { autoCrossIn, cell, crossIn, crownIn, doubleTap, drag, levelPuzzle, openGame, tap } from './helpers'
+
+const L1 = levelPuzzle(1)
+const row = (r: number) => Array.from({ length: L1.n }, (_, c) => r * L1.n + c)
+
+test.describe('gestures', () => {
+  test('single tap places a cross, second tap removes it', async ({ page }) => {
+    await openGame(page)
+    await tap(page, L1.wrongCell)
+    await expect(crossIn(page, L1.wrongCell)).toHaveCount(1)
+    // Wait out the double-tap window so the next tap is a fresh single tap.
+    await page.waitForTimeout(400)
+    await tap(page, L1.wrongCell)
+    await expect(crossIn(page, L1.wrongCell)).toHaveCount(0)
+  })
+
+  test('double tap places a crown without leaving a cross', async ({ page }) => {
+    await openGame(page, { autoEliminate: false })
+    const target = L1.solutionCells[0]
+    await doubleTap(page, target)
+    await expect(crownIn(page, target)).toHaveCount(1)
+    await expect(crossIn(page, target)).toHaveCount(0)
+    await expect(page.getByTestId('crown-count')).toContainText(`1/${L1.n}`)
+  })
+
+  test('double tap on a crown removes it', async ({ page }) => {
+    await openGame(page)
+    const target = L1.solutionCells[0]
+    await doubleTap(page, target)
+    await expect(crownIn(page, target)).toHaveCount(1)
+    await page.waitForTimeout(400)
+    await doubleTap(page, target)
+    await expect(crownIn(page, target)).toHaveCount(0)
+  })
+
+  test('a wrong crown shows a red cross, then settles into a normal cross', async ({ page }) => {
+    await openGame(page)
+    await doubleTap(page, L1.wrongCell)
+    await expect(crownIn(page, L1.wrongCell)).toHaveCount(0)
+    await expect(cell(page, L1.wrongCell).locator('svg.cross.is-error')).toHaveCount(1)
+    await expect(cell(page, L1.wrongCell).locator('svg.cross.is-error')).toHaveCount(0, { timeout: 2000 })
+    await expect(crossIn(page, L1.wrongCell)).toHaveCount(1)
+    await expect(page.getByTestId('crown-count')).toContainText(`0/${L1.n}`)
+  })
+
+  test('dragging crosses every visited cell, places no crowns, and undoes as one step', async ({ page }) => {
+    await openGame(page)
+    const cells = row(1)
+    await drag(page, cells)
+    for (const c of cells) await expect(crossIn(page, c)).toHaveCount(1)
+    await expect(page.locator('.crown-icon', { has: page.locator('xpath=ancestor::*[@data-cell]') })).toHaveCount(0)
+    await page.getByRole('button', { name: 'Undo' }).click()
+    for (const c of cells) await expect(crossIn(page, c)).toHaveCount(0)
+    await expect(page.getByRole('button', { name: 'Undo' })).toBeDisabled()
+  })
+
+  test('dragging back over a cell does not toggle it again', async ({ page }) => {
+    await openGame(page)
+    const [a, b, c] = row(2)
+    await drag(page, [a, b, c, b, a])
+    for (const x of [a, b, c]) await expect(crossIn(page, x)).toHaveCount(1)
+  })
+})
+
+test.describe('rules and progress', () => {
+  test('auto-elimination crosses ruled-out cells, and undo restores them', async ({ page }) => {
+    await openGame(page, { autoEliminate: true })
+    const target = L1.solutionCells[0]
+    const sameRow = row(0).filter((c) => c !== target)
+    await doubleTap(page, target)
+    await expect(crownIn(page, target)).toHaveCount(1)
+    for (const c of sameRow) await expect(autoCrossIn(page, c)).toHaveCount(1)
+    await page.getByRole('button', { name: 'Undo' }).click()
+    await expect(crownIn(page, target)).toHaveCount(0)
+    for (const c of sameRow) await expect(autoCrossIn(page, c)).toHaveCount(0)
+  })
+
+  test('completion triggers only once every crown is placed', async ({ page }) => {
+    await openGame(page)
+    const last = L1.solutionCells.length - 1
+    for (const [i, c] of L1.solutionCells.entries()) {
+      await doubleTap(page, c)
+      await expect(crownIn(page, c)).toHaveCount(1)
+      if (i < last) await expect(page.getByRole('dialog', { name: /complete/ })).toHaveCount(0)
+      await page.waitForTimeout(350)
+    }
+    await expect(page.getByRole('heading', { name: 'Level 1 complete' })).toBeVisible()
+    await page.getByTestId('next-level').click()
+    await expect(page.getByTestId('level')).toHaveText('2')
+    await expect(page.locator('.cell')).toHaveCount(levelPuzzle(2).n ** 2)
+  })
+
+  test('board state and undo history survive a reload', async ({ page }) => {
+    await openGame(page, { autoEliminate: false })
+    const crown = L1.solutionCells[2]
+    await doubleTap(page, crown)
+    await page.waitForTimeout(400)
+    await tap(page, L1.wrongCell)
+    await expect(crossIn(page, L1.wrongCell)).toHaveCount(1)
+    await page.reload()
+    await page.locator('.cell').first().waitFor()
+    await expect(crownIn(page, crown)).toHaveCount(1)
+    await expect(crossIn(page, L1.wrongCell)).toHaveCount(1)
+    await page.getByRole('button', { name: 'Undo' }).click()
+    await expect(crossIn(page, L1.wrongCell)).toHaveCount(0)
+    await page.getByRole('button', { name: 'Undo' }).click()
+    await expect(crownIn(page, crown)).toHaveCount(0)
+  })
+
+  test('progress to the next level survives a reload', async ({ page }) => {
+    await openGame(page)
+    for (const c of L1.solutionCells) {
+      await doubleTap(page, c)
+      await page.waitForTimeout(350)
+    }
+    await expect(page.getByRole('heading', { name: 'Level 1 complete' })).toBeVisible()
+    await page.reload()
+    await page.locator('.cell').first().waitFor()
+    await expect(page.getByTestId('level')).toHaveText('2')
+  })
+
+  test('hints explain a step and can be applied', async ({ page }) => {
+    await openGame(page)
+    await page.getByRole('button', { name: 'Hint' }).click()
+    const hint = page.getByTestId('hint')
+    await expect(hint).toBeVisible()
+    await expect(hint).not.toHaveText('')
+    const apply = hint.getByRole('button').last()
+    await apply.click()
+    await expect(hint).toHaveCount(0)
+    await expect(page.getByRole('button', { name: 'Undo' })).toBeEnabled()
+  })
+
+  test('reset clears the board after confirmation', async ({ page }) => {
+    await openGame(page)
+    await tap(page, L1.wrongCell)
+    await page.getByRole('button', { name: 'Settings' }).click()
+    await page.getByRole('button', { name: 'Reset' }).click()
+    await page.getByTestId('confirm-reset').click()
+    await expect(crossIn(page, L1.wrongCell)).toHaveCount(0)
+  })
+})
+
+test.describe('keyboard', () => {
+  test.skip(({ isMobile }) => isMobile, 'keyboard play is a desktop feature')
+
+  test('arrow keys move, Space crosses, Enter places a crown, Ctrl+Z undoes', async ({ page }) => {
+    await openGame(page, { autoEliminate: false })
+    const target = L1.solutionCells[0] // row 0
+    await cell(page, 0).focus()
+    for (let i = 0; i < target; i++) await page.keyboard.press('ArrowRight')
+    await page.keyboard.press('Enter')
+    await expect(crownIn(page, target)).toHaveCount(1)
+    await page.keyboard.press('ArrowDown')
+    await page.keyboard.press('Space')
+    await expect(crossIn(page, target + L1.n)).toHaveCount(1)
+    await page.keyboard.press('Control+z')
+    await expect(crossIn(page, target + L1.n)).toHaveCount(0)
+    await expect(page.getByTestId('announcer')).not.toBeEmpty()
+  })
+})

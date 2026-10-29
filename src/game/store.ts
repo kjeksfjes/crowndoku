@@ -1,0 +1,395 @@
+import { computed, reactive, ref, shallowRef, watch } from 'vue'
+import { findHint, type Hint } from '../engine/hints'
+import { GENERATOR_VERSION } from '../engine/generator'
+import { levelConfig } from '../engine/progression'
+import type { Puzzle } from '../engine/types'
+import { GameSession, CROWN } from './session'
+import {
+  encodeHistory,
+  encodeMarks,
+  loadSave,
+  restoreSession,
+  writeSave,
+  type ActiveSave,
+  type CompletedLevel,
+  type Settings,
+} from './persistence'
+import { sound, vibrate, type SoundName } from './audio'
+import { loadLevel, prefetchLevel } from '../worker/client'
+
+/**
+ * App-wide game store: wraps a GameSession with Vue reactivity and adds the
+ * side effects – sound, haptics, announcements, timer, hints, persistence.
+ */
+
+export type Status = 'loading' | 'playing' | 'complete' | 'error'
+
+/** How long a wrong crown shows as a red X before settling into a normal cross. */
+const ERROR_FLASH_MS = 900
+
+const saved = loadSave()
+
+export const settings = reactive<Settings>({ ...saved.settings })
+const progress = reactive({ level: saved.level, completed: saved.completed })
+const status = ref<Status>('loading')
+const loadError = ref<string | null>(null)
+const session = shallowRef<GameSession | null>(null)
+const level = ref(saved.level)
+const hint = shallowRef<Hint | null>(null)
+const errorFlash = reactive(new Map<number, number>())
+const announcement = ref('')
+const lastCompletion = ref<CompletedLevel | null>(null)
+/** Bumps on every board change; used to count a hint once per board state. */
+let boardVersion = 0
+let hintCountedAt = -1
+let loadToken = 0
+let flashToken = 0
+
+// ---- clock (only runs while playing and visible) ----
+let elapsedBase = 0
+let segmentStart: number | null = null
+const elapsed = () => elapsedBase + (segmentStart !== null ? performance.now() - segmentStart : 0)
+function resumeClock() {
+  if (status.value === 'playing' && segmentStart === null && document.visibilityState === 'visible') {
+    segmentStart = performance.now()
+  }
+}
+function pauseClock() {
+  if (segmentStart !== null) {
+    elapsedBase += performance.now() - segmentStart
+    segmentStart = null
+  }
+}
+
+// ---- persistence ----
+/**
+ * A saved game waiting to be restored. While its level is loading (or failed
+ * to load), saves keep writing it back instead of dropping it.
+ */
+let pendingRestore: ActiveSave | null =
+  saved.active && saved.active.level === saved.level && saved.active.generatorVersion === GENERATOR_VERSION
+    ? saved.active
+    : null
+
+function activeSave(): ActiveSave | null {
+  if (status.value === 'loading' || status.value === 'error') return pendingRestore
+  const s = session.value
+  if (!s || status.value !== 'playing') return null
+  return {
+    level: level.value,
+    seed: s.puzzle.seed,
+    size: s.size,
+    generatorVersion: s.puzzle.generatorVersion,
+    marks: encodeMarks(s.state.marks),
+    history: encodeHistory(s.state.history),
+    mistakes: s.state.mistakes,
+    hintsUsed: s.state.hintsUsed,
+    elapsedMs: Math.round(elapsed()),
+  }
+}
+
+function persist() {
+  // Mid-drag the marks include crosses whose transaction isn't in the history
+  // yet; saving now would store a board the history can't explain. The drag's
+  // end saves.
+  if (session.value?.dragging) return
+  writeSave({
+    v: 1,
+    settings: { ...settings },
+    level: progress.level,
+    completed: progress.completed,
+    active: activeSave(),
+  })
+}
+
+watch(settings, () => {
+  sound.enabled = settings.sound
+  sound.setVolume(settings.volume)
+  persist()
+}, { immediate: true })
+
+watch(
+  () => settings.autoEliminate,
+  (on) => {
+    if (session.value) session.value.autoEliminate = on
+  },
+  { flush: 'sync' },
+)
+
+// ---- feedback helpers ----
+function play(name: SoundName) {
+  sound.play(name)
+}
+
+function haptic(pattern: number | number[]) {
+  if (settings.haptics) vibrate(pattern)
+}
+
+function announce(text: string) {
+  // Re-announce identical messages by clearing first.
+  announcement.value = ''
+  queueMicrotask(() => (announcement.value = text))
+}
+
+function flashError(cell: number) {
+  const token = ++flashToken
+  errorFlash.set(cell, token)
+  setTimeout(() => {
+    if (errorFlash.get(cell) === token) errorFlash.delete(cell)
+  }, ERROR_FLASH_MS)
+}
+
+function changed() {
+  boardVersion++
+  hint.value = null
+  persist()
+}
+
+const crownStatus = (s: GameSession) => `${s.crownCount()} of ${s.size} crowns.`
+
+// ---- level lifecycle ----
+async function startLevel(n: number, restore: ActiveSave | null = null) {
+  const token = ++loadToken
+  pendingRestore = restore
+  status.value = 'loading'
+  loadError.value = null
+  hint.value = null
+  errorFlash.clear()
+  pauseClock()
+  try {
+    const { puzzle } = await loadLevel(n)
+    if (token !== loadToken) return
+    const restored = restore ? restoreSession(restore, puzzle) : null
+    pendingRestore = null
+    const s = new GameSession(puzzle, { autoEliminate: settings.autoEliminate, state: restored ?? undefined, wrap: (x) => reactive(x) as typeof x })
+    session.value = s
+    level.value = n
+    progress.level = n
+    boardVersion++
+    elapsedBase = restored && restore ? restore.elapsedMs : 0
+    segmentStart = null
+    status.value = 'playing'
+    resumeClock()
+    persist()
+    announce(`Level ${n}. ${puzzle.size} by ${puzzle.size} board, ${puzzle.difficulty}.`)
+    prefetchLevel(n + 1)
+  } catch (e) {
+    if (token !== loadToken) return
+    console.error(e)
+    status.value = 'error'
+    loadError.value = e instanceof Error ? e.message : String(e)
+  }
+}
+
+function complete(s: GameSession) {
+  pauseClock()
+  const record: CompletedLevel = {
+    level: level.value,
+    timeMs: Math.round(elapsed()),
+    mistakes: s.state.mistakes,
+    hints: s.state.hintsUsed,
+  }
+  lastCompletion.value = record
+  progress.completed = [...progress.completed.filter((c) => c.level !== record.level), record]
+  progress.level = level.value + 1
+  status.value = 'complete'
+  hint.value = null
+  persist()
+  setTimeout(() => play('complete'), 260)
+  haptic([18, 70, 28])
+  announce(`Level ${level.value} complete!`)
+  prefetchLevel(level.value + 1)
+}
+
+// ---- player actions ----
+function playable(): GameSession | null {
+  return status.value === 'playing' ? session.value : null
+}
+
+function crownFeedback(s: GameSession, cell: number, result: ReturnType<GameSession['toggleCrown']>) {
+  if (result === 'placed') {
+    play('crown')
+    haptic(12)
+    announce(`Crown placed. ${crownStatus(s)}`)
+    changed()
+    if (s.state.complete) complete(s)
+  } else if (result === 'removed') {
+    play('erase')
+    announce(`Crown removed. ${crownStatus(s)}`)
+    changed()
+  } else if (result === 'blocked') {
+    flashError(cell)
+    play('miss')
+    announce('A crown already rules that cell out.')
+  } else if (result === 'miss') {
+    flashError(cell)
+    play('miss')
+    haptic([16, 40, 16])
+    announce('Not a crown there. Marked with a cross.')
+    changed()
+  }
+}
+
+export const actions = {
+  tap(cell: number) {
+    const s = playable()
+    if (!s) return
+    const result = s.tap(cell)
+    if (result === 'ignored') return
+    play(result === 'crossed' ? 'cross' : 'erase')
+    changed()
+  },
+
+  doubleTap(cell: number) {
+    const s = playable()
+    if (!s) return
+    crownFeedback(s, cell, s.doubleTap(cell))
+  },
+
+  toggleCrown(cell: number) {
+    const s = playable()
+    if (!s) return
+    crownFeedback(s, cell, s.toggleCrown(cell))
+  },
+
+  clearCross(cell: number) {
+    const s = playable()
+    if (s && s.state.marks[cell] === 1) actions.tap(cell)
+  },
+
+  dragStart(cell: number) {
+    playable()?.beginDrag(cell)
+  },
+
+  dragEnter(cell: number) {
+    const s = session.value
+    if (!s?.dragging) return
+    if (s.dragOver(cell)) play(s.dragMode === 'erase' ? 'erase' : 'drag')
+  },
+
+  dragEnd() {
+    const s = session.value
+    if (s?.endDrag()) changed()
+  },
+
+  undo() {
+    const s = playable()
+    const tx = s?.undo()
+    if (!tx) return
+    play('undo')
+    errorFlash.delete(tx.cell)
+    announce(tx.kind === 'crown' ? 'Crown taken back.' : 'Undone.')
+    changed()
+  },
+
+  showHint() {
+    const s = playable()
+    if (!s) return
+    if (hint.value) {
+      hint.value = null
+      return
+    }
+    const h = findHint(s.puzzle, s.crownCells(), s.crossCells())
+    if (hintCountedAt !== boardVersion) {
+      hintCountedAt = boardVersion
+      s.recordHintUsed()
+      persist()
+    }
+    hint.value = h
+    play('hint')
+    announce(h.message)
+  },
+
+  applyHint() {
+    const s = playable()
+    const h = hint.value
+    if (!s || !h || !s.applyHint(h)) return
+    const placed = h.kind !== 'mistake' && h.place !== undefined
+    play(placed ? 'crown' : 'cross')
+    announce(placed ? `Crown placed. ${crownStatus(s)}` : 'Cells crossed out.')
+    changed()
+    if (s.state.complete) complete(s)
+  },
+
+  dismissHint() {
+    hint.value = null
+  },
+
+  nextLevel() {
+    void startLevel(progress.level)
+  },
+
+  retryLoad() {
+    void startLevel(progress.level, pendingRestore)
+  },
+
+  resetLevel() {
+    const s = playable()
+    if (!s) return
+    s.reset()
+    errorFlash.clear()
+    elapsedBase = 0
+    segmentStart = null
+    resumeClock()
+    play('undo')
+    announce('Level reset.')
+    changed()
+  },
+
+  markIntroSeen() {
+    settings.seenIntro = true
+  },
+}
+
+// ---- derived view state ----
+const puzzle = computed<Puzzle | null>(() => session.value?.puzzle ?? null)
+const autoCross = computed(() => {
+  const s = session.value
+  if (!s || !settings.autoEliminate) return null
+  return s.autoCrossMask()
+})
+const crownCount = computed(() => session.value?.state.marks.filter((m) => m === CROWN).length ?? 0)
+const canUndo = computed(() => status.value === 'playing' && (session.value?.state.history.length ?? 0) > 0)
+
+export function useGame() {
+  return {
+    settings,
+    status,
+    loadError,
+    session,
+    puzzle,
+    level,
+    hint,
+    errorFlash,
+    announcement,
+    lastCompletion,
+    autoCross,
+    crownCount,
+    canUndo,
+    solvedCount: computed(() => progress.completed.length),
+    config: computed(() => levelConfig(level.value)),
+    elapsed,
+    actions,
+  }
+}
+
+// ---- boot ----
+document.addEventListener('visibilitychange', () => {
+  if (document.visibilityState === 'hidden') {
+    actions.dragEnd()
+    pauseClock()
+    persist()
+  } else {
+    resumeClock()
+  }
+})
+window.addEventListener('pagehide', () => {
+  actions.dragEnd()
+  persist()
+})
+// Audio may only start from a user gesture; any first touch, click or key will do.
+for (const type of ['pointerdown', 'touchend', 'keydown']) {
+  window.addEventListener(type, () => sound.unlock(), { capture: true, passive: true })
+}
+
+void startLevel(saved.level, pendingRestore)

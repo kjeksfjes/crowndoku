@@ -1,0 +1,144 @@
+/**
+ * Board gesture recognizer: tap, double tap and drag from raw pointer input.
+ *
+ * - A tap fires on pointer-down, so a cross appears with no delay.
+ * - A second down on the same cell within `doubleTapMs` fires `doubleTap`;
+ *   the consumer rolls back the provisional cross from the first tap.
+ * - Moving into another cell (past a small slop distance) turns the gesture
+ *   into a drag. Fast moves are sampled along the segment so no cell is skipped.
+ * - Only one pointer is tracked at a time; extra fingers are ignored.
+ *
+ * It knows nothing about the DOM: positions are board-local pixels and
+ * `cellAt` maps them to a cell index (or null outside the grid).
+ */
+
+export interface GestureHandlers {
+  tap(cell: number): void
+  doubleTap(cell: number): void
+  /** The pointer left the start cell: the tap on `cell` becomes a drag. */
+  dragStart(cell: number): void
+  dragEnter(cell: number): void
+  dragEnd(): void
+}
+
+export interface GestureOptions {
+  /** Max time between the two pointer-downs of a double tap. */
+  doubleTapMs: number
+  /** Movement (px) below which a press never becomes a drag. */
+  dragSlopPx: number
+  /** A second tap this close (px) to the first counts as the same cell. */
+  doubleTapRadiusPx: number
+}
+
+export const DEFAULT_GESTURE_OPTIONS: GestureOptions = {
+  doubleTapMs: 320,
+  dragSlopPx: 8,
+  doubleTapRadiusPx: 8,
+}
+
+export interface PointerSample {
+  pointerId: number
+  x: number
+  y: number
+  time: number
+}
+
+interface Active {
+  pointerId: number
+  startCell: number
+  lastCell: number
+  startX: number
+  startY: number
+  lastX: number
+  lastY: number
+  dragging: boolean
+  /** Second press of a double tap: it may not start a drag. */
+  secondTap: boolean
+}
+
+export class GestureRecognizer {
+  private active: Active | null = null
+  private lastTap: { cell: number; x: number; y: number; time: number } | null = null
+  readonly options: GestureOptions
+
+  constructor(
+    private handlers: GestureHandlers,
+    private cellAt: (x: number, y: number) => number | null,
+    options: Partial<GestureOptions> = {},
+  ) {
+    this.options = { ...DEFAULT_GESTURE_OPTIONS, ...options }
+  }
+
+  get isActive() {
+    return this.active !== null
+  }
+
+  down(p: PointerSample): boolean {
+    if (this.active) return false
+    const hit = this.cellAt(p.x, p.y)
+    if (hit === null) return false
+    const last = this.lastTap
+    const isDouble =
+      last !== null &&
+      p.time - last.time <= this.options.doubleTapMs &&
+      (hit === last.cell || Math.hypot(p.x - last.x, p.y - last.y) <= this.options.doubleTapRadiusPx)
+    const cell = isDouble ? last!.cell : hit
+    this.active = {
+      pointerId: p.pointerId,
+      startCell: cell,
+      lastCell: cell,
+      startX: p.x,
+      startY: p.y,
+      lastX: p.x,
+      lastY: p.y,
+      dragging: false,
+      secondTap: isDouble,
+    }
+    if (isDouble) {
+      this.lastTap = null
+      this.handlers.doubleTap(cell)
+    } else {
+      this.lastTap = { cell, x: p.x, y: p.y, time: p.time }
+      this.handlers.tap(cell)
+    }
+    return true
+  }
+
+  move(p: PointerSample) {
+    const a = this.active
+    if (!a || a.pointerId !== p.pointerId || a.secondTap) return
+    if (!a.dragging && Math.hypot(p.x - a.startX, p.y - a.startY) < this.options.dragSlopPx) return
+    // Sample the segment so quick swipes still visit every cell they cross.
+    const dist = Math.hypot(p.x - a.lastX, p.y - a.lastY)
+    const steps = Math.max(1, Math.ceil(dist / 4))
+    for (let i = 1; i <= steps; i++) {
+      const t = i / steps
+      const cell = this.cellAt(a.lastX + (p.x - a.lastX) * t, a.lastY + (p.y - a.lastY) * t)
+      if (cell === null || cell === a.lastCell) continue
+      if (!a.dragging) {
+        a.dragging = true
+        this.lastTap = null
+        this.handlers.dragStart(a.startCell)
+      }
+      a.lastCell = cell
+      this.handlers.dragEnter(cell)
+    }
+    a.lastX = p.x
+    a.lastY = p.y
+  }
+
+  up(p: Pick<PointerSample, 'pointerId'>) {
+    const a = this.active
+    if (!a || a.pointerId !== p.pointerId) return
+    this.active = null
+    if (a.dragging) this.handlers.dragEnd()
+  }
+
+  /** Interrupted gesture: keep what was drawn, forget any pending double tap. */
+  cancel(p: Pick<PointerSample, 'pointerId'>) {
+    const a = this.active
+    if (!a || a.pointerId !== p.pointerId) return
+    this.lastTap = null
+    this.up(p)
+  }
+}

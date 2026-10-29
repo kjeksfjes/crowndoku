@@ -1,0 +1,82 @@
+import { describe, expect, it } from 'vitest'
+import { encodeHistory, encodeMarks, parseSave, restoreSession, DEFAULT_SETTINGS, type ActiveSave } from './persistence'
+import { GameSession, CROSS, CROWN } from './session'
+import { generatePuzzle } from '../engine/generator'
+
+const { puzzle } = generatePuzzle({ size: 6, seed: 3, difficulty: 'easy' })
+const n = puzzle.size
+const answer = puzzle.solution.map((c, r) => r * n + c)
+const wrong = [...Array(n * n).keys()].find((c) => !answer.includes(c))!
+
+function saveOf(s: GameSession): ActiveSave {
+  return {
+    level: 1,
+    seed: puzzle.seed,
+    size: n,
+    generatorVersion: puzzle.generatorVersion,
+    marks: encodeMarks(s.state.marks),
+    history: encodeHistory(s.state.history),
+    mistakes: s.state.mistakes,
+    hintsUsed: s.state.hintsUsed,
+    elapsedMs: 1234,
+  }
+}
+
+describe('persistence', () => {
+  it('round-trips a session, including a working undo history', () => {
+    const s = new GameSession(puzzle, { autoEliminate: false })
+    s.toggleCrown(answer[1])
+    s.tap(wrong)
+    s.toggleCrown(wrong === 0 ? 1 : 0)
+    const restored = new GameSession(puzzle, { autoEliminate: false, state: restoreSession(saveOf(s), puzzle)! })
+    expect(restored.state.marks).toEqual(s.state.marks)
+    expect(restored.state.mistakes).toBe(s.state.mistakes)
+    while (restored.undo());
+    expect(restored.state.marks.every((m) => m === 0)).toBe(true)
+  })
+
+  it('rejects a save with a crown outside the solution', () => {
+    const s = new GameSession(puzzle, { autoEliminate: false })
+    const save = saveOf(s)
+    save.marks = save.marks.slice(0, wrong) + String(CROWN) + save.marks.slice(wrong + 1)
+    expect(restoreSession(save, puzzle)).toBeNull()
+  })
+
+  it('rejects a save made for a different puzzle', () => {
+    const s = new GameSession(puzzle, { autoEliminate: false })
+    expect(restoreSession({ ...saveOf(s), seed: puzzle.seed + 1 }, puzzle)).toBeNull()
+  })
+
+  it('keeps the board but drops an inconsistent undo history', () => {
+    const s = new GameSession(puzzle, { autoEliminate: false })
+    s.tap(wrong)
+    const save = saveOf(s)
+    save.history = [[0, wrong + 1, wrong, 0, CROSS], [0, wrong + 1, wrong, 0, CROSS]]
+    const restored = restoreSession(save, puzzle)!
+    expect(restored.marks![wrong]).toBe(CROSS)
+    expect(restored.history).toEqual([])
+  })
+
+  it('drops a history that could undo a crown onto a wrong cell', () => {
+    const s = new GameSession(puzzle, { autoEliminate: false })
+    const save = saveOf(s)
+    save.history = [[5, wrong + 1, wrong, 0, CROWN], [5, wrong + 1, wrong, CROWN, 0]]
+    expect(restoreSession(save, puzzle)!.history).toEqual([])
+  })
+
+  it('rejects a finished board saved as an active game', () => {
+    const s = new GameSession(puzzle, { autoEliminate: false })
+    answer.forEach((c) => s.toggleCrown(c))
+    expect(restoreSession(saveOf(s), puzzle)).toBeNull()
+  })
+
+  it('falls back to defaults for missing or malformed data', () => {
+    expect(parseSave(null).settings).toEqual(DEFAULT_SETTINGS)
+    expect(parseSave('{not json').level).toBe(1)
+    const data = parseSave(JSON.stringify({ v: 1, level: 7, settings: { volume: 9, sound: false }, active: { marks: 'zz' } }))
+    expect(data.level).toBe(7)
+    expect(data.settings.sound).toBe(false)
+    expect(data.settings.volume).toBe(DEFAULT_SETTINGS.volume)
+    expect(data.active).toBeNull()
+  })
+})

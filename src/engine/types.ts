@@ -1,0 +1,38 @@
+/** Difficulty labels, ordered from easiest to hardest. */
+export const DIFFICULTIES = ['intro', 'easy', 'medium', 'hard', 'expert'] as const
+export type Difficulty = (typeof DIFFICULTIES)[number]
+
+export function difficultyRank(d: Difficulty): number {
+  return DIFFICULTIES.indexOf(d)
+}
+
+/**
+ * A board is an N×N grid stored row-major. `regions[cell]` is the region id
+ * (0..N-1) of that cell, `solution[row]` is the column of the crown in that row.
+ */
+export interface Board {
+  size: number
+  regions: number[]
+}
+
+export interface Puzzle extends Board {
+  solution: number[]
+  seed: number
+  generatorVersion: number
+  /** Difficulty the caller asked for. */
+  requestedDifficulty: Difficulty
+  /** Difficulty measured by the logical rater. Always honest. */
+  difficulty: Difficulty
+  rating: DifficultyRating
+}
+
+export type Technique = 'single' | 'confinement' | 'neighborhood' | 'hallSet' | 'forcing'
+
+export interface DifficultyRating {
+  /** Hardest technique the logical solver needed. */
+  hardest: Technique
+  /** How many times each technique was applied. */
+  counts: Record<Technique, number>
+  /** Weighted sum, useful for ranking puzzles within the same label. */
+  score: number
+}

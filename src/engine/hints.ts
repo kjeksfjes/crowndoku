@@ -1,0 +1,130 @@
+import type { Puzzle } from './types'
+import { createContext, createState, nextDeduction, placeCrown, unitIndex, unitKind, type Deduction, type LogicContext } from './logic'
+import { solutionCells } from './rules'
+
+export type Hint =
+  | {
+      kind: 'mistake'
+      /** Cells of the row containing a wrong cross (the cross itself is not revealed). */
+      focus: number[]
+      message: string
+    }
+  | {
+      kind: 'deduction'
+      deduction: Deduction
+      /** Cells of the units the reasoning is about. */
+      focus: number[]
+      /** Cells the hint crosses out. */
+      eliminate: number[]
+      place?: number
+      probe?: number
+      message: string
+    }
+  | {
+      kind: 'reveal'
+      place: number
+      focus: number[]
+      message: string
+    }
+
+const plural = (n: number, one: string, many: string) => (n === 1 ? one : many)
+
+function unitName(ctx: LogicContext, unit: number): string {
+  const kind = unitKind(ctx, unit)
+  if (kind === 'region') return 'the highlighted region'
+  return `${kind} ${unitIndex(ctx, unit) + 1}`
+}
+
+function listUnits(ctx: LogicContext, units: number[]): string {
+  const kind = unitKind(ctx, units[0])
+  const nums = units.map((u) => unitIndex(ctx, u) + 1).sort((a, b) => a - b)
+  const joined = nums.length === 1 ? `${nums[0]}` : `${nums.slice(0, -1).join(', ')} and ${nums[nums.length - 1]}`
+  return `${kind === 'row' ? plural(nums.length, 'row', 'rows') : plural(nums.length, 'column', 'columns')} ${joined}`
+}
+
+function explain(ctx: LogicContext, d: Deduction): string {
+  switch (d.technique) {
+    case 'single': {
+      const u = d.units[0]
+      const where = unitKind(ctx, u) === 'region' ? 'This region' : capitalize(unitName(ctx, u))
+      return `${where} has only one open cell left, so its crown must go there.`
+    }
+    case 'confinement': {
+      const [from] = d.units
+      const [to] = d.targetUnits!
+      if (unitKind(ctx, from) === 'region') {
+        const line = unitName(ctx, to)
+        return `Every open cell of the highlighted region lies in ${line}. Its crown will claim ${line}, so the other cells there can be crossed out.`
+      }
+      const line = unitName(ctx, from)
+      return `Every open cell in ${line} belongs to the highlighted region. That region's crown has to be in ${line}, so the rest of the region can be crossed out.`
+    }
+    case 'neighborhood':
+      return `A crown on the marked cell would rule out every open cell in ${unitName(ctx, d.units[0])}. So the marked cell can be crossed out.`
+    case 'hallSet': {
+      const k = d.units.length
+      if (unitKind(ctx, d.units[0]) === 'region') {
+        const lines = listUnits(ctx, d.targetUnits!)
+        const word = unitKind(ctx, d.targetUnits![0]) === 'row' ? 'rows' : 'columns'
+        return `These ${k} regions only have open cells in ${lines}. Their crowns will take all of those ${word}, so every other cell in them can be crossed out.`
+      }
+      const lines = listUnits(ctx, d.units)
+      return `The open cells in ${lines} all sit inside the ${k} highlighted regions. Those regions' crowns are used up there, so their other cells can be crossed out.`
+    }
+    case 'forcing':
+      return 'Imagine a crown on the marked cell: following the rules from there leaves some row, column or region with no room for its crown. So the marked cell can be crossed out.'
+  }
+}
+
+const capitalize = (s: string) => s[0].toUpperCase() + s.slice(1)
+
+/**
+ * The next helpful step for the player, based on what is on the board.
+ *
+ * Correct crowns and the player's crosses define the candidate grid. A cross
+ * on a solution cell would poison every deduction, so that is flagged first
+ * (by row, without revealing the cell). Otherwise the logical solver supplies
+ * the easiest deduction. Only if it is stuck is a solution cell revealed.
+ */
+export function findHint(puzzle: Puzzle, crowns: readonly number[], crosses: readonly number[]): Hint {
+  const ctx = createContext(puzzle)
+  const answer = solutionCells(puzzle.solution, puzzle.size)
+  const answerSet = new Set(answer)
+
+  const wrong = crosses.find((c) => answerSet.has(c))
+  if (wrong !== undefined) {
+    const row = Math.floor(wrong / puzzle.size)
+    return {
+      kind: 'mistake',
+      focus: ctx.unitCells[row],
+      message: `One of your crosses in row ${row + 1} is covering the spot where a crown belongs. Take another look at that row.`,
+    }
+  }
+
+  const state = createState(ctx)
+  for (const c of crowns) placeCrown(ctx, state, c)
+  for (const c of crosses) state.cand[c] = 0
+
+  const d = nextDeduction(ctx, state)
+  if (d) {
+    const focus = [...new Set(d.units.flatMap((u) => ctx.unitCells[u]))]
+    return {
+      kind: 'deduction',
+      deduction: d,
+      focus,
+      eliminate: d.eliminate,
+      place: d.place,
+      probe: d.probe,
+      message: explain(ctx, d),
+    }
+  }
+
+  const crownRows = new Set(crowns.map((c) => Math.floor(c / puzzle.size)))
+  const place = answer.find((_, row) => !crownRows.has(row))!
+  return {
+    kind: 'reveal',
+    place,
+    focus: [place],
+    message: 'No simple step stands out from here, so here is a crown to get you moving again.',
+  }
+}

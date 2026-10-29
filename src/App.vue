@@ -1,0 +1,243 @@
+<script setup lang="ts">
+import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
+import IconSprite from './components/IconSprite.vue'
+import TopBar from './components/TopBar.vue'
+import GameBoard from './components/GameBoard.vue'
+import ControlBar from './components/ControlBar.vue'
+import HintCard from './components/HintCard.vue'
+import SettingsSheet from './components/SettingsSheet.vue'
+import CompletionCard from './components/CompletionCard.vue'
+import HowToPlay from './components/HowToPlay.vue'
+import { useGame } from './game/store'
+import { levelConfig } from './engine/progression'
+
+const game = useGame()
+const { actions, settings } = game
+const settingsOpen = ref(false)
+const howToOpen = ref(!settings.seenIntro)
+const firstTime = ref(!settings.seenIntro)
+
+const status = game.status
+const puzzle = game.puzzle
+const puzzleId = computed(() => (puzzle.value ? `v${puzzle.value.generatorVersion}-${puzzle.value.size}-${puzzle.value.seed.toString(36)}` : null))
+const solved = game.solvedCount
+
+function closeHowTo() {
+  howToOpen.value = false
+  firstTime.value = false
+  actions.markIntroSeen()
+}
+
+function openHowTo() {
+  settingsOpen.value = false
+  howToOpen.value = true
+}
+
+function onKeydown(e: KeyboardEvent) {
+  if (settingsOpen.value || howToOpen.value) return
+  const target = e.target as HTMLElement
+  if (target.closest('input, textarea, select, dialog')) return
+  const mod = e.ctrlKey || e.metaKey
+  if ((mod && e.key.toLowerCase() === 'z') || (!mod && (e.key === 'u' || e.key === 'U'))) {
+    e.preventDefault()
+    actions.undo()
+  } else if (!mod && (e.key === 'h' || e.key === 'H')) {
+    e.preventDefault()
+    actions.showHint()
+  } else if (e.key === 'Escape' && game.hint.value) {
+    actions.dismissHint()
+  }
+}
+
+onMounted(() => window.addEventListener('keydown', onKeydown))
+onBeforeUnmount(() => window.removeEventListener('keydown', onKeydown))
+</script>
+
+<template>
+  <IconSprite />
+  <div class="app" :class="`status-${status}`">
+    <TopBar
+      class="app-top"
+      :level="game.level.value"
+      :difficulty="puzzle?.difficulty ?? null"
+      :crowns="game.crownCount.value"
+      :size="puzzle?.size ?? null"
+    />
+
+    <main class="stage">
+      <Transition name="board" mode="out-in">
+        <GameBoard v-if="puzzle && status !== 'loading' && status !== 'error'" :key="puzzleId ?? ''" />
+        <div v-else-if="status === 'error'" class="placeholder" role="alert">
+          <p>Couldn't build this level.</p>
+          <p class="small">{{ game.loadError.value }}</p>
+          <button type="button" class="btn btn-gold" @click="actions.retryLoad()">Try again</button>
+        </div>
+        <div v-else class="placeholder" aria-busy="true">
+          <span class="spinner" aria-hidden="true" />
+          <p class="small">Arranging the regions…</p>
+        </div>
+      </Transition>
+    </main>
+
+    <footer class="app-bottom">
+      <Transition name="swap" mode="out-in">
+        <HintCard v-if="game.hint.value" :key="game.hint.value.message" :hint="game.hint.value" @apply="actions.applyHint()" @dismiss="actions.dismissHint()" />
+        <ControlBar
+          v-else
+          :can-undo="game.canUndo.value"
+          :disabled="status !== 'playing'"
+          @undo="actions.undo()"
+          @hint="actions.showHint()"
+          @settings="settingsOpen = true"
+        />
+      </Transition>
+    </footer>
+  </div>
+
+  <SettingsSheet
+    :open="settingsOpen"
+    :puzzle-id="puzzleId"
+    :solved="solved"
+    @close="settingsOpen = false"
+    @reset="actions.resetLevel()"
+    @how-to="openHowTo"
+  />
+  <HowToPlay :open="howToOpen" :first-time="firstTime" @close="closeHowTo" />
+  <CompletionCard
+    v-if="status === 'complete' && game.lastCompletion.value"
+    :record="game.lastCompletion.value"
+    :next="levelConfig(game.lastCompletion.value.level + 1)"
+    @next="actions.nextLevel()"
+  />
+  <div class="sr-only" aria-live="polite" aria-atomic="true" data-testid="announcer">{{ game.announcement.value }}</div>
+</template>
+
+<style scoped>
+.app {
+  /* Board fits the narrower of: width minus gutters, height minus chrome. */
+  --chrome: 236px;
+  --board-size: min(
+    calc(100vw - 32px - env(safe-area-inset-left) - env(safe-area-inset-right)),
+    calc(100dvh - var(--chrome) - env(safe-area-inset-top) - env(safe-area-inset-bottom)),
+    600px
+  );
+  height: 100%;
+  display: grid;
+  grid-template-rows: auto 1fr auto;
+  padding: calc(14px + env(safe-area-inset-top)) max(16px, env(safe-area-inset-right)) calc(14px + env(safe-area-inset-bottom))
+    max(16px, env(safe-area-inset-left));
+  gap: 12px;
+}
+.app-top {
+  padding-top: 6px;
+}
+.stage {
+  display: grid;
+  place-items: center;
+  min-height: 0;
+}
+.app-bottom {
+  min-height: 112px;
+  display: grid;
+  align-items: center;
+}
+.placeholder {
+  width: var(--board-size);
+  height: var(--board-size);
+  display: grid;
+  place-content: center;
+  justify-items: center;
+  gap: 10px;
+  text-align: center;
+  border-radius: 24px;
+  background: rgba(232, 221, 205, 0.45);
+}
+.placeholder p {
+  margin: 0;
+}
+.small {
+  font-size: 0.85rem;
+  color: var(--ink-soft);
+}
+.spinner {
+  width: 28px;
+  height: 28px;
+  border-radius: 50%;
+  border: 3px solid var(--line);
+  border-top-color: var(--gold);
+  animation: spin 0.8s linear infinite;
+}
+@keyframes spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+.board-enter-active {
+  transition:
+    transform 0.42s var(--ease-out),
+    opacity 0.3s ease-out;
+}
+.board-leave-active {
+  transition:
+    transform 0.22s ease-in,
+    opacity 0.2s ease-in;
+}
+.board-enter-from {
+  transform: scale(0.94) translateY(10px);
+  opacity: 0;
+}
+.board-leave-to {
+  transform: scale(0.97);
+  opacity: 0;
+}
+.swap-enter-active,
+.swap-leave-active {
+  transition:
+    transform 0.2s var(--ease-out),
+    opacity 0.18s;
+}
+.swap-enter-from,
+.swap-leave-to {
+  transform: translateY(8px);
+  opacity: 0;
+}
+
+@media (min-height: 820px) {
+  .app {
+    --chrome: 280px;
+    gap: 20px;
+  }
+}
+
+/* Short landscape screens (phones on their side): info and controls beside the board. */
+@media (orientation: landscape) and (max-height: 600px) {
+  .app {
+    --board-size: min(
+      calc(100dvh - 24px - env(safe-area-inset-top) - env(safe-area-inset-bottom)),
+      calc(100vw - 300px - env(safe-area-inset-left) - env(safe-area-inset-right)),
+      600px
+    );
+    grid-template-columns: minmax(220px, 1fr) auto minmax(0, 0.25fr);
+    grid-template-rows: 1fr auto;
+    grid-template-areas:
+      'top stage .'
+      'bottom stage .';
+    padding-block: calc(12px + env(safe-area-inset-top)) calc(12px + env(safe-area-inset-bottom));
+    column-gap: 28px;
+  }
+  .app-top {
+    grid-area: top;
+    align-self: center;
+    --board-size: 280px;
+  }
+  .stage {
+    grid-area: stage;
+  }
+  .app-bottom {
+    grid-area: bottom;
+    min-height: 0;
+    padding-bottom: 8px;
+  }
+}
+</style>

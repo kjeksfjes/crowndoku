@@ -1,0 +1,204 @@
+import type { Puzzle } from '../engine/types'
+import { CROWN, EMPTY, HISTORY_LIMIT, type Mark, type SessionState, type Transaction, type TxKind } from './session'
+
+/**
+ * Local persistence. One versioned JSON document in localStorage.
+ *
+ * Only what can't be derived is stored: the active puzzle is identified by
+ * level + seed + generator version and regenerated on load; automatic crosses
+ * are recomputed from crowns. Everything read back is validated, and anything
+ * that doesn't fit falls back to a safe default instead of being trusted.
+ */
+
+const STORAGE_KEY = 'crowndoku:save'
+const SAVE_VERSION = 1
+
+export interface Settings {
+  sound: boolean
+  /** 0..1 */
+  volume: number
+  autoEliminate: boolean
+  haptics: boolean
+  seenIntro: boolean
+}
+
+export const DEFAULT_SETTINGS: Settings = {
+  sound: true,
+  volume: 0.7,
+  autoEliminate: true,
+  haptics: true,
+  seenIntro: false,
+}
+
+export interface CompletedLevel {
+  level: number
+  timeMs: number
+  mistakes: number
+  hints: number
+}
+
+export interface ActiveSave {
+  level: number
+  seed: number
+  size: number
+  generatorVersion: number
+  /** One digit per cell: 0 empty, 1 cross, 2 crown. */
+  marks: string
+  /** Compact transactions: [kind, cell, cell0, from0, to0, cell1, from1, to1, …]. */
+  history: number[][]
+  mistakes: number
+  hintsUsed: number
+  elapsedMs: number
+}
+
+export interface SaveData {
+  v: typeof SAVE_VERSION
+  settings: Settings
+  /** Level the player is on (the next unsolved one). */
+  level: number
+  completed: CompletedLevel[]
+  active: ActiveSave | null
+}
+
+const TX_KINDS: TxKind[] = ['tap', 'drag', 'crown', 'uncrown', 'miss', 'hint']
+
+const isObj = (x: unknown): x is Record<string, unknown> => typeof x === 'object' && x !== null && !Array.isArray(x)
+const isNat = (x: unknown): x is number => Number.isInteger(x) && (x as number) >= 0
+const isPos = (x: unknown): x is number => Number.isInteger(x) && (x as number) >= 1
+
+function parseSettings(raw: unknown): Settings {
+  const s = isObj(raw) ? raw : {}
+  const bool = (k: keyof Settings) => (typeof s[k] === 'boolean' ? (s[k] as boolean) : (DEFAULT_SETTINGS[k] as boolean))
+  const volume = typeof s.volume === 'number' && s.volume >= 0 && s.volume <= 1 ? s.volume : DEFAULT_SETTINGS.volume
+  return {
+    sound: bool('sound'),
+    volume,
+    autoEliminate: bool('autoEliminate'),
+    haptics: bool('haptics'),
+    seenIntro: bool('seenIntro'),
+  }
+}
+
+function parseCompleted(raw: unknown): CompletedLevel[] {
+  if (!Array.isArray(raw)) return []
+  return raw.filter(
+    (c): c is CompletedLevel => isObj(c) && isPos(c.level) && isNat(c.timeMs) && isNat(c.mistakes) && isNat(c.hints),
+  )
+}
+
+function parseActive(raw: unknown): ActiveSave | null {
+  if (!isObj(raw)) return null
+  const { level, seed, size, generatorVersion, marks, history, mistakes, hintsUsed, elapsedMs } = raw
+  if (!isPos(level) || !isNat(seed) || !isPos(size) || !isPos(generatorVersion)) return null
+  if (typeof marks !== 'string' || !/^[012]*$/.test(marks) || marks.length !== (size as number) ** 2) return null
+  if (!isNat(mistakes) || !isNat(hintsUsed) || !isNat(elapsedMs)) return null
+  const hist = Array.isArray(history) ? history.filter((h) => Array.isArray(h) && h.every(isNat)) : []
+  return { level, seed, size, generatorVersion, marks, history: hist as number[][], mistakes, hintsUsed, elapsedMs }
+}
+
+export function parseSave(json: string | null): SaveData {
+  let raw: unknown = null
+  if (json) {
+    try {
+      raw = JSON.parse(json)
+    } catch (e) {
+      if (!(e instanceof SyntaxError)) throw e
+      console.warn('Ignoring unreadable save data.')
+    }
+  }
+  const data = isObj(raw) && raw.v === SAVE_VERSION ? raw : {}
+  return {
+    v: SAVE_VERSION,
+    settings: parseSettings(data.settings),
+    level: isPos(data.level) ? data.level : 1,
+    completed: parseCompleted(data.completed),
+    active: parseActive(data.active),
+  }
+}
+
+/** localStorage can throw (private mode, quota, disabled storage). The game must still run. */
+export function loadSave(): SaveData {
+  let json: string | null = null
+  try {
+    json = localStorage.getItem(STORAGE_KEY)
+  } catch (e) {
+    console.warn('Local storage unavailable; progress will not be kept.', e)
+  }
+  return parseSave(json)
+}
+
+export function writeSave(data: SaveData) {
+  try {
+    localStorage.setItem(STORAGE_KEY, JSON.stringify(data))
+  } catch (e) {
+    console.warn('Could not save progress.', e)
+  }
+}
+
+export function encodeMarks(marks: readonly Mark[]): string {
+  return marks.join('')
+}
+
+export function encodeHistory(history: readonly Transaction[]): number[][] {
+  return history.map((tx) => [
+    TX_KINDS.indexOf(tx.kind),
+    tx.cell + 1, // -1 (no cell) stored as 0 to stay non-negative
+    ...tx.changes.flatMap((c) => [c.cell, c.from, c.to]),
+  ])
+}
+
+/**
+ * Rebuilds session state from a save, against the regenerated puzzle.
+ * Returns null if the save doesn't belong to this puzzle or contains a crown
+ * that isn't part of the solution. A broken undo history is dropped on its
+ * own rather than discarding the player's board.
+ */
+export function restoreSession(active: ActiveSave, puzzle: Puzzle): Partial<SessionState> | null {
+  const { size, solution } = puzzle
+  if (active.size !== size || active.seed !== puzzle.seed || active.generatorVersion !== puzzle.generatorVersion) return null
+  const marks = [...active.marks].map(Number) as Mark[]
+  for (let cell = 0; cell < marks.length; cell++) {
+    if (marks[cell] === CROWN && solution[Math.floor(cell / size)] !== cell % size) return null
+  }
+  // A finished board is never saved as an active game.
+  if (marks.filter((m) => m === CROWN).length === size) return null
+  const isAnswer = (cell: number) => solution[Math.floor(cell / size)] === cell % size
+  return {
+    marks,
+    history: decodeHistory(active.history, marks, isAnswer),
+    mistakes: active.mistakes,
+    hintsUsed: active.hintsUsed,
+  }
+}
+
+/** Decodes history and checks it replays backwards onto an empty board. */
+function decodeHistory(raw: number[][], marks: readonly Mark[], isAnswer: (cell: number) => boolean): Transaction[] {
+  const n = marks.length
+  const history: Transaction[] = []
+  for (const entry of raw.slice(-HISTORY_LIMIT)) {
+    const [kindIdx, cellPlus1, ...flat] = entry
+    const kind = TX_KINDS[kindIdx]
+    if (!kind || flat.length === 0 || flat.length % 3 !== 0 || cellPlus1 > n) return []
+    const changes = []
+    for (let i = 0; i < flat.length; i += 3) {
+      const [cell, from, to] = flat.slice(i, i + 3)
+      if (cell >= n || from > CROWN || to > CROWN) return []
+      // Undo/redo must never be able to put a crown on a wrong cell.
+      if ((from === CROWN || to === CROWN) && !isAnswer(cell)) return []
+      changes.push({ cell, from: from as Mark, to: to as Mark })
+    }
+    history.push({ kind, cell: cellPlus1 - 1, changes })
+  }
+  // Undoing every transaction from the current board must be consistent.
+  const board = marks.slice()
+  for (let t = history.length - 1; t >= 0; t--) {
+    const changes = history[t].changes
+    for (let i = changes.length - 1; i >= 0; i--) {
+      if (board[changes[i].cell] !== changes[i].to) return []
+      board[changes[i].cell] = changes[i].from
+    }
+  }
+  // An untrimmed history starts from an empty board; a trimmed one may not.
+  if (raw.length < HISTORY_LIMIT && board.some((m) => m !== EMPTY)) return []
+  return history
+}
