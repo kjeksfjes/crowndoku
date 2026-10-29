@@ -6,10 +6,13 @@
  * few oscillators with short envelopes; chimes run through a soft echo bus.
  */
 
-export type SoundName = 'cross' | 'drag' | 'erase' | 'crown' | 'miss' | 'undo' | 'hint' | 'complete'
+export type SoundName = 'cross' | 'drag' | 'erase' | 'dragErase' | 'crown' | 'miss' | 'undo' | 'hint' | 'complete'
 
 /** Minimum gap between drag ticks, so fast swipes don't turn into a buzz. */
 const DRAG_TICK_MS = 55
+
+/** ±6% pitch wobble, so repeated ticks don't sound machine-identical. */
+const vary = () => 0.94 + Math.random() * 0.12
 
 type Wave = OscillatorType
 
@@ -69,14 +72,15 @@ class SoundEngine {
     const t = this.ctx.currentTime + 0.005
     switch (name) {
       case 'cross':
-        return this.tick(t, 1750, 1150, 0.16)
+        return this.tick(t, 1750 * vary(), 1150, 0.16)
       case 'erase':
-        return this.tick(t, 1150, 800, 0.12)
-      case 'drag': {
+        return this.tick(t, 1150 * vary(), 800, 0.12)
+      case 'drag':
+      case 'dragErase': {
         const now = performance.now()
         if (now - this.lastDragTick < DRAG_TICK_MS) return
         this.lastDragTick = now
-        return this.tick(t, 1600 * (0.94 + Math.random() * 0.12), 1100, 0.09)
+        return name === 'drag' ? this.tick(t, 1600 * vary(), 1100, 0.09) : this.tick(t, 1100 * vary(), 780, 0.08)
       }
       case 'crown':
         this.bell(t, 880, 0.2, 0.55)

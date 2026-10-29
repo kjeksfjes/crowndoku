@@ -316,7 +316,7 @@ export const actions = {
   dragEnter(cell: number) {
     const s = session.value
     if (!s?.dragging) return
-    if (s.dragOver(cell)) play(s.dragMode === 'erase' ? 'erase' : 'drag')
+    if (s.dragOver(cell)) play(s.dragMode === 'erase' ? 'dragErase' : 'drag')
   },
 
   dragEnd() {
