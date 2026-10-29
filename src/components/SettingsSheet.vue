@@ -55,6 +55,17 @@ function doReset() {
       </label>
     </div>
 
+    <h3 class="group-title">Accessibility</h3>
+    <div class="group">
+      <label class="row">
+        <span class="row-text">
+          <span class="row-title">Region spacing</span>
+          <span class="row-sub">Group each region's cells, with wider gaps between regions. Helps when colors are hard to tell apart.</span>
+        </span>
+        <input v-model="settings.regionSpacing" type="checkbox" role="switch" class="switch" />
+      </label>
+    </div>
+
     <div class="group">
       <button type="button" class="row row-button" @click="emit('howTo')">
         <span class="row-title">How to play</span>
@@ -88,6 +99,14 @@ function doReset() {
   border-radius: 18px;
   margin: 14px 0;
   overflow: hidden;
+}
+.group-title {
+  margin: 18px 4px -6px;
+  font-size: 0.72rem;
+  font-weight: 700;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  color: var(--ink-faint);
 }
 .row {
   display: flex;

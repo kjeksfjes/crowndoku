@@ -5,6 +5,7 @@ import { useGame } from '../game/store'
 import { GestureRecognizer } from '../game/gestures'
 import { CROSS, CROWN } from '../game/session'
 import { assignRegionColors, PALETTE } from '../ui/palette'
+import { settings } from '../game/store'
 
 const game = useGame()
 const { actions } = game
@@ -17,18 +18,20 @@ const colors = computed(() => assignRegionColors(puzzle.value))
 
 watch(puzzle, () => (focusedCell.value = 0))
 
-/** Region boundaries as one SVG path, in cell units (gap centres sit on integers). */
-const outlinePath = computed(() => {
+/**
+ * Sides of each cell that face another region or the board edge (1 top,
+ * 2 right, 4 bottom, 8 left). Without region spacing every side counts as a
+ * border, which gives an even grid.
+ */
+const edges = computed(() => {
   const { size: n, regions } = puzzle.value
-  let d = ''
-  for (let r = 0; r < n; r++) {
-    for (let c = 0; c < n; c++) {
-      const id = regions[r * n + c]
-      if (c < n - 1 && regions[r * n + c + 1] !== id) d += `M${c + 1} ${r}V${r + 1}`
-      if (r < n - 1 && regions[(r + 1) * n + c] !== id) d += `M${c} ${r + 1}H${c + 1}`
-    }
-  }
-  return d
+  if (!settings.regionSpacing) return regions.map(() => 15)
+  return regions.map((id, cell) => {
+    const r = Math.floor(cell / n)
+    const c = cell % n
+    const differs = (rr: number, cc: number) => rr < 0 || rr >= n || cc < 0 || cc >= n || regions[rr * n + cc] !== id
+    return (differs(r - 1, c) ? 1 : 0) | (differs(r, c + 1) ? 2 : 0) | (differs(r + 1, c) ? 4 : 0) | (differs(r, c - 1) ? 8 : 0)
+  })
 })
 
 const hintView = computed(() => {
@@ -75,6 +78,7 @@ const cells = computed(() => {
       hintRole: hv?.roles.get(cell) ?? null,
       label: cellLabel(cell, mark),
       wave: crownOrder.value.get(cell) ?? 0,
+      edges: edges.value[cell],
     }
   })
 })
@@ -174,7 +178,7 @@ function onKeydown(e: KeyboardEvent) {
 </script>
 
 <template>
-  <div class="board" :class="{ 'is-complete': game.status.value === 'complete', 'has-hint': !!hintView }" :style="{ '--n': size }">
+  <div class="board" :class="{ spaced: settings.regionSpacing, 'is-complete': game.status.value === 'complete', 'has-hint': !!hintView }" :style="{ '--n': size }">
     <div
       ref="gridEl"
       class="grid"
@@ -203,11 +207,9 @@ function onKeydown(e: KeyboardEvent) {
           :tabbable="item.cell === focusedCell"
           :label="item.label"
           :wave="item.wave"
+          :edges="item.edges"
         />
       </div>
-      <svg class="outlines" :viewBox="`0 0 ${size} ${size}`" preserveAspectRatio="none" aria-hidden="true">
-        <path :d="outlinePath" />
-      </svg>
     </div>
     <p id="board-help" class="sr-only">
       Arrow keys move. Space or X marks a cross. Enter or C places or removes a crown. Backspace clears a cross.
@@ -217,9 +219,14 @@ function onKeydown(e: KeyboardEvent) {
 
 <style scoped>
 .board {
-  --gap: clamp(2px, calc(var(--board-size) / var(--n) * 0.06), 4px);
-  --pad: clamp(6px, calc(var(--board-size) * 0.022), 12px);
-  --cell-radius: clamp(4px, calc(var(--board-size) / var(--n) * 0.16), 10px);
+  --cell: calc(var(--board-size) / var(--n));
+  /* Half the spacing between two tiles. Even by default; with region spacing,
+     tight inside a region and wide across a border. */
+  --seam-gap: clamp(0.5px, calc(var(--cell) * 0.012), 1px);
+  --border-gap: clamp(1px, calc(var(--cell) * 0.03), 2px);
+  --seam-radius: clamp(2px, calc(var(--cell) * 0.06), 4px);
+  --pad: clamp(4px, calc(var(--board-size) * 0.016), 9px);
+  --cell-radius: clamp(5px, calc(var(--cell) * 0.18), 11px);
   width: var(--board-size);
   height: var(--board-size);
   padding: var(--pad);
@@ -229,6 +236,9 @@ function onKeydown(e: KeyboardEvent) {
     inset 0 1px 0 rgba(255, 255, 255, 0.6),
     var(--shadow-md);
 }
+.board.spaced {
+  --border-gap: clamp(2.5px, calc(var(--cell) * 0.065), 4.5px);
+}
 .grid {
   position: relative;
   width: 100%;
@@ -236,7 +246,6 @@ function onKeydown(e: KeyboardEvent) {
   display: grid;
   grid-template-columns: repeat(var(--n), 1fr);
   grid-template-rows: repeat(var(--n), 1fr);
-  gap: var(--gap);
   touch-action: none;
   user-select: none;
   -webkit-user-select: none;
@@ -244,25 +253,5 @@ function onKeydown(e: KeyboardEvent) {
 }
 .row {
   display: contents;
-}
-.outlines {
-  position: absolute;
-  inset: calc(var(--gap) / -2);
-  width: calc(100% + var(--gap));
-  height: calc(100% + var(--gap));
-  pointer-events: none;
-  /* Edge segments stop flush with the outer cells. */
-  clip-path: inset(calc(var(--gap) / 2));
-  transition: opacity 0.25s;
-}
-.outlines path {
-  fill: none;
-  stroke: var(--boundary);
-  stroke-width: clamp(2px, calc(var(--gap) * 0.95), 3.2px);
-  stroke-linecap: round;
-  vector-effect: non-scaling-stroke;
-}
-.has-hint .outlines {
-  opacity: 0.5;
 }
 </style>

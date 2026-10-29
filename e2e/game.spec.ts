@@ -132,6 +132,15 @@ test.describe('rules and progress', () => {
     await expect(page.getByRole('button', { name: 'Undo' })).toBeEnabled()
   })
 
+  test('region spacing is off by default and can be switched on', async ({ page }) => {
+    await openGame(page)
+    await expect(page.locator('.board.spaced')).toHaveCount(0)
+    await page.getByRole('button', { name: 'Settings' }).click()
+    await page.getByRole('switch', { name: /Region spacing/ }).check()
+    await page.getByRole('button', { name: 'Close' }).click()
+    await expect(page.locator('.board.spaced')).toBeVisible()
+  })
+
   test('reset clears the board after confirmation', async ({ page }) => {
     await openGame(page)
     await tap(page, L1.wrongCell)

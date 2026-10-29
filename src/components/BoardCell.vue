@@ -1,10 +1,11 @@
 <script setup lang="ts">
+import { computed } from 'vue'
 import CrownIcon from './CrownIcon.vue'
 
 export type CellMark = 'empty' | 'cross' | 'auto' | 'crown'
 export type HintRole = 'eliminate' | 'place' | 'probe' | null
 
-defineProps<{
+const props = defineProps<{
   index: number
   color: string
   mark: CellMark
@@ -17,7 +18,24 @@ defineProps<{
   label: string
   /** Position in the completion wave. */
   wave: number
+  /** Sides on a region border (or the board edge): 1 top, 2 right, 4 bottom, 8 left. */
+  edges: number
 }>()
+
+/**
+ * Regions read as groups through spacing: the tile sits a hair from
+ * same-region neighbours and further back from region borders, and only
+ * corners where two borders meet get the full rounding.
+ */
+const tileStyle = computed(() => {
+  const e = props.edges
+  const side = (bit: number) => (e & bit ? 'var(--border-gap)' : 'var(--seam-gap)')
+  const corner = (a: number, b: number) => (e & a && e & b ? 'var(--cell-radius)' : 'var(--seam-radius)')
+  return {
+    inset: `${side(1)} ${side(2)} ${side(4)} ${side(8)}`,
+    borderRadius: `${corner(1, 8)} ${corner(1, 2)} ${corner(4, 2)} ${corner(4, 8)}`,
+  }
+})
 </script>
 
 <template>
@@ -30,6 +48,7 @@ defineProps<{
     :class="[`focus-${focus}`, { 'has-crown': mark === 'crown' }]"
     :style="{ '--cell-color': color, '--i': wave }"
   >
+    <span class="tile" :style="tileStyle" aria-hidden="true" />
     <Transition name="mark">
       <svg
         v-if="mark === 'cross' || mark === 'auto'"
@@ -57,23 +76,29 @@ defineProps<{
   position: relative;
   display: grid;
   place-items: center;
-  background: var(--cell-color);
-  border-radius: var(--cell-radius);
-  box-shadow:
-    inset 0 1px 0 rgba(255, 255, 255, 0.45),
-    inset 0 -1.5px 0 rgba(84, 60, 38, 0.07);
   transition:
     opacity 0.25s var(--ease-out),
     filter 0.25s var(--ease-out);
-  outline-offset: -2px;
+  outline: none;
   cursor: pointer;
 }
-.cell > * {
+.cell > :not(.tile) {
   grid-area: 1 / 1;
+  position: relative;
+}
+.tile {
+  position: absolute;
+  background: var(--cell-color);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.45),
+    inset 0 -1.5px 0 rgba(84, 60, 38, 0.07);
 }
 .cell:focus-visible {
-  outline: 3px solid var(--focus);
   z-index: 2;
+}
+.cell:focus-visible .tile {
+  outline: 3px solid var(--focus);
+  outline-offset: -1px;
 }
 
 .cross {
@@ -103,7 +128,7 @@ defineProps<{
   height: 76%;
   filter: drop-shadow(0 1.5px 1px rgba(110, 70, 10, 0.3));
 }
-.has-crown {
+.has-crown .tile {
   box-shadow:
     inset 0 1px 0 rgba(255, 255, 255, 0.5),
     inset 0 0 0 2px rgba(255, 244, 214, 0.75),
@@ -115,7 +140,7 @@ defineProps<{
   opacity: 0.45;
   filter: saturate(0.6);
 }
-.focus-in {
+.focus-in .tile {
   box-shadow:
     inset 0 0 0 2.5px rgba(255, 255, 255, 0.95),
     0 0 0 1px rgba(84, 60, 38, 0.08);
@@ -137,7 +162,9 @@ defineProps<{
   opacity: 0.55;
 }
 .hint-probe {
-  border-radius: inherit;
+  width: 82%;
+  height: 82%;
+  border-radius: var(--cell-radius);
   box-shadow: inset 0 0 0 3px var(--gold-deep);
 }
 

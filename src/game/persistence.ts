@@ -19,6 +19,8 @@ export interface Settings {
   volume: number
   autoEliminate: boolean
   haptics: boolean
+  /** Accessibility: group each region's tiles, with wider gaps at region borders. */
+  regionSpacing: boolean
   seenIntro: boolean
 }
 
@@ -27,6 +29,7 @@ export const DEFAULT_SETTINGS: Settings = {
   volume: 0.7,
   autoEliminate: true,
   haptics: true,
+  regionSpacing: false,
   seenIntro: false,
 }
 
@@ -75,6 +78,7 @@ function parseSettings(raw: unknown): Settings {
     volume,
     autoEliminate: bool('autoEliminate'),
     haptics: bool('haptics'),
+    regionSpacing: bool('regionSpacing'),
     seenIntro: bool('seenIntro'),
   }
 }

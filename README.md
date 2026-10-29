@@ -29,6 +29,8 @@ Playwright uses the system Google Chrome (`channel: 'chrome'`) and starts its ow
 | Arrow keys, Space/X, Enter/C, Backspace | Keyboard play on the board |
 | Ctrl/⌘+Z or U, H | Undo, hint |
 
+Regions are told apart by color on an even grid. For players who find the colors hard to tell apart, **Settings → Accessibility → Region spacing** groups each region's tiles, with wider gaps at region borders, so regions read as shapes without relying on color.
+
 A crown is checked against the solution the instant it is placed. A wrong crown never stays on the board: it flashes as a red ✕ and settles into a normal cross. *Auto-cross* (on by default) shows every cell a correct crown rules out.
 
 ## Architecture
@@ -119,6 +121,7 @@ Every effect is synthesised with the Web Audio API: a filtered tick for crosses,
 
 - **iOS:** Safari has no Vibration API, so there are no haptics. Web Audio is silenced by the hardware mute switch.
 - **WebKit not tested automatically:** the Playwright WebKit browser isn't installed here, so touch is covered by Chrome's mobile emulation and real CDP touch events. Real-device testing on iPhone is still worth doing.
+- **Color-only by default:** with Region spacing off, regions are distinguished by color alone. Region spacing is the non-color alternative.
 - **No dark theme yet.** The palette is tuned for a warm light theme.
 - **Generation time on slow devices:** the worst level seen took about 0.6 s on a laptop. A low-end phone may take a few seconds for an occasional 10×10 expert level, but this happens in the worker, usually while you solve the previous level, and a spinner covers any wait.
 - **Difficulty is an approximation:** see above. Expert puzzles depend on forcing steps, which are rare on small boards, so expert appears only from 9×9.
