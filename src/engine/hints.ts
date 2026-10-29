@@ -54,10 +54,10 @@ function explain(ctx: LogicContext, d: Deduction): string {
       const [to] = d.targetUnits!
       if (unitKind(ctx, from) === 'region') {
         const line = unitName(ctx, to)
-        return `Every open cell of the highlighted region lies in ${line}. Its crown will claim ${line}, so the other cells there can be crossed out.`
+        return `Every open cell of the highlighted region lies in ${line}. Its crown will claim ${line}, so the marked cells can be crossed out.`
       }
       const line = unitName(ctx, from)
-      return `Every open cell in ${line} belongs to the highlighted region. That region's crown has to be in ${line}, so the rest of the region can be crossed out.`
+      return `Every open cell in ${line} (highlighted) belongs to the same region. That region's crown has to be in ${line}, so its marked cells elsewhere can be crossed out.`
     }
     case 'neighborhood':
       return `A crown on the marked cell would rule out every open cell in ${unitName(ctx, d.units[0])}. So the marked cell can be crossed out.`
@@ -66,10 +66,10 @@ function explain(ctx: LogicContext, d: Deduction): string {
       if (unitKind(ctx, d.units[0]) === 'region') {
         const lines = listUnits(ctx, d.targetUnits!)
         const word = unitKind(ctx, d.targetUnits![0]) === 'row' ? 'rows' : 'columns'
-        return `These ${k} regions only have open cells in ${lines}. Their crowns will take all of those ${word}, so every other cell in them can be crossed out.`
+        return `These ${k} highlighted regions only have open cells in ${lines}. Their crowns will take all of those ${word}, so the marked cells can be crossed out.`
       }
       const lines = listUnits(ctx, d.units)
-      return `The open cells in ${lines} all sit inside the ${k} highlighted regions. Those regions' crowns are used up there, so their other cells can be crossed out.`
+      return `The open cells in ${lines} (highlighted) all sit inside just ${k} regions. Those regions' crowns are used up there, so their marked cells elsewhere can be crossed out.`
     }
     case 'forcing':
       return 'Imagine a crown on the marked cell: following the rules from there leaves some row, column or region with no room for its crown. So the marked cell can be crossed out.'

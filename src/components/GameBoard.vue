@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, ref, watch } from 'vue'
-import BoardCell, { type CellMark, type HintRole } from './BoardCell.vue'
+import BoardCell, { type CellMark, type HintFocus, type HintRole } from './BoardCell.vue'
 import { useGame } from '../game/store'
 import { GestureRecognizer } from '../game/gestures'
 import { CROSS, CROWN } from '../game/session'
@@ -44,8 +44,9 @@ const hintView = computed(() => {
   } else if (h.kind === 'reveal') {
     roles.set(h.place, 'place')
   }
-  const focus = new Set([...h.focus, ...roles.keys()])
-  return { roles, focus }
+  // Only the cells the reasoning is about get the highlight ring. Cells the
+  // hint acts on stay undimmed and show their marker, but aren't ringed.
+  return { roles, focus: new Set(h.focus) }
 })
 
 const crownOrder = computed(() => {
@@ -74,7 +75,7 @@ const cells = computed(() => {
       mark,
       color: PALETTE[colors.value[puzzle.value.regions[cell]]].hex,
       errorKey: game.errorFlash.get(cell) ?? 0,
-      focus: (hv ? (hv.focus.has(cell) ? 'in' : 'out') : 'none') as 'in' | 'out' | 'none',
+      focus: (hv ? (hv.focus.has(cell) ? 'in' : hv.roles.has(cell) ? 'target' : 'out') : 'none') as HintFocus,
       hintRole: hv?.roles.get(cell) ?? null,
       label: cellLabel(cell, mark),
       wave: crownOrder.value.get(cell) ?? 0,

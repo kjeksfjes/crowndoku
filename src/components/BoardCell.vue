@@ -4,6 +4,8 @@ import CrownIcon from './CrownIcon.vue'
 
 export type CellMark = 'empty' | 'cross' | 'auto' | 'crown'
 export type HintRole = 'eliminate' | 'place' | 'probe' | null
+/** 'in' the reasoning (ringed), 'target' acted on by the hint, 'out' dimmed, 'none' no hint. */
+export type HintFocus = 'in' | 'target' | 'out' | 'none'
 
 const props = defineProps<{
   index: number
@@ -11,8 +13,7 @@ const props = defineProps<{
   mark: CellMark
   /** Non-zero while the cell shows a wrong-crown flash; changes per flash. */
   errorKey: number
-  /** Hint focus: 'in' highlighted, 'out' dimmed, 'none' no hint showing. */
-  focus: 'in' | 'out' | 'none'
+  focus: HintFocus
   hintRole: HintRole
   tabbable: boolean
   label: string
