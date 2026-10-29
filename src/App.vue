@@ -58,7 +58,8 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKeydown))
   <div class="app" :class="`status-${status}`">
     <TopBar
       class="app-top"
-      :level="game.level.value"
+      :eyebrow="game.sandbox.value ? 'Custom' : 'Level'"
+      :title="game.sandbox.value ? `${game.sandbox.value.size}×${game.sandbox.value.size}` : String(game.level.value)"
       :difficulty="puzzle?.difficulty ?? null"
       :crowns="game.crownCount.value"
       :size="puzzle?.size ?? null"
@@ -106,7 +107,8 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKeydown))
   <CompletionCard
     v-if="status === 'complete' && game.lastCompletion.value"
     :record="game.lastCompletion.value"
-    :next="levelConfig(game.lastCompletion.value.level + 1)"
+    :next="levelConfig(game.progressLevel.value)"
+    :custom="!!game.sandbox.value"
     @next="actions.nextLevel()"
   />
   <div class="sr-only" aria-live="polite" aria-atomic="true" data-testid="announcer">{{ game.announcement.value }}</div>

@@ -1,4 +1,5 @@
-import type { LevelResult } from '../game/levels'
+import type { GenerateResult } from '../engine/generator'
+import type { CustomPuzzle, GenerateJob } from '../game/levels'
 import type { GenerateRequest, GenerateResponse } from './generator.worker'
 
 /**
@@ -7,17 +8,17 @@ import type { GenerateRequest, GenerateResponse } from './generator.worker'
  * main thread if workers are unavailable or the worker crashes.
  */
 
-type Pending = { resolve: (r: LevelResult) => void; reject: (e: Error) => void; level: number }
+type Pending = { resolve: (r: GenerateResult) => void; reject: (e: Error) => void; job: GenerateJob }
 
 let worker: Worker | null = null
 let workerBroken = typeof Worker === 'undefined'
 let nextId = 1
 const pending = new Map<number, Pending>()
-const cache = new Map<number, Promise<LevelResult>>()
+const cache = new Map<number, Promise<GenerateResult>>()
 
-async function generateOnMainThread(level: number): Promise<LevelResult> {
-  const { generateLevel } = await import('../game/levels')
-  return generateLevel(level)
+async function generateOnMainThread(job: GenerateJob): Promise<GenerateResult> {
+  const { runJob } = await import('../game/levels')
+  return runJob(job)
 }
 
 function getWorker(): Worker | null {
@@ -39,26 +40,26 @@ function getWorker(): Worker | null {
     worker = null
     for (const [id, job] of pending) {
       pending.delete(id)
-      generateOnMainThread(job.level).then(job.resolve, job.reject)
+      generateOnMainThread(job.job).then(job.resolve, job.reject)
     }
   }
   return worker
 }
 
-function request(level: number): Promise<LevelResult> {
+function request(job: GenerateJob): Promise<GenerateResult> {
   const w = getWorker()
-  if (!w) return generateOnMainThread(level)
+  if (!w) return generateOnMainThread(job)
   return new Promise((resolve, reject) => {
     const id = nextId++
-    pending.set(id, { resolve, reject, level })
-    w.postMessage({ id, level } satisfies GenerateRequest)
+    pending.set(id, { resolve, reject, job })
+    w.postMessage({ id, job } satisfies GenerateRequest)
   })
 }
 
-export function loadLevel(level: number): Promise<LevelResult> {
+export function loadLevel(level: number): Promise<GenerateResult> {
   let promise = cache.get(level)
   if (!promise) {
-    promise = request(level)
+    promise = request({ level })
     cache.set(level, promise)
     // A failed generation should be retryable.
     promise.catch(() => cache.delete(level))
@@ -69,3 +70,6 @@ export function loadLevel(level: number): Promise<LevelResult> {
 }
 
 export const prefetchLevel = (level: number) => void loadLevel(level).catch(() => {})
+
+/** Custom puzzles are one-offs, so they skip the cache. */
+export const loadCustom = (custom: CustomPuzzle) => request({ custom })

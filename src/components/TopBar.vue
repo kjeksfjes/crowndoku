@@ -3,7 +3,7 @@ import { computed } from 'vue'
 import CrownIcon from './CrownIcon.vue'
 import { DIFFICULTIES, type Difficulty } from '../engine/types'
 
-const props = defineProps<{ level: number; difficulty: Difficulty | null; crowns: number; size: number | null }>()
+const props = defineProps<{ eyebrow: string; title: string; difficulty: Difficulty | null; crowns: number; size: number | null }>()
 
 const LABELS: Record<Difficulty, string> = {
   intro: 'Intro',
@@ -18,8 +18,8 @@ const rank = computed(() => (props.difficulty ? DIFFICULTIES.indexOf(props.diffi
 <template>
   <header class="topbar">
     <div class="level">
-      <span class="eyebrow">Level</span>
-      <span class="level-num" data-testid="level">{{ level }}</span>
+      <span class="eyebrow">{{ eyebrow }}</span>
+      <span class="level-num" data-testid="level">{{ title }}</span>
     </div>
     <div v-if="difficulty" class="difficulty" :aria-label="`Difficulty: ${LABELS[difficulty]}`">
       <span class="dots" aria-hidden="true">

@@ -4,7 +4,8 @@ import CrownIcon from './CrownIcon.vue'
 import type { CompletedLevel } from '../game/persistence'
 import type { LevelConfig } from '../engine/progression'
 
-const props = defineProps<{ record: CompletedLevel; next: LevelConfig }>()
+/** `custom`: a dev sandbox puzzle; the button returns to the player's level. */
+const props = defineProps<{ record: CompletedLevel; next: LevelConfig; custom: boolean }>()
 defineEmits<{ next: [] }>()
 const button = ref<HTMLButtonElement | null>(null)
 /** Inert until the entrance finishes, so the tap that completed the board can't click "Next level". */
@@ -35,7 +36,7 @@ onMounted(() =>
         <CrownIcon class="c c2" />
         <CrownIcon class="c c3" />
       </div>
-      <h2 id="complete-title">Level {{ record.level }} complete</h2>
+      <h2 id="complete-title">{{ custom ? 'Puzzle complete' : `Level ${record.level} complete` }}</h2>
       <p class="tagline">{{ flawless ? 'Flawless. Not a single slip.' : 'Every crown in its place.' }}</p>
       <dl class="stats">
         <div>
@@ -52,7 +53,7 @@ onMounted(() =>
         </div>
       </dl>
       <button ref="button" type="button" class="btn btn-gold next" data-testid="next-level" @click="$emit('next')">
-        Next level
+        {{ custom ? `Back to level ${next.level}` : 'Next level' }}
       </button>
       <p class="upnext">Level {{ next.level }} · {{ next.size }}×{{ next.size }} · {{ LABELS[next.difficulty] }}</p>
     </div>

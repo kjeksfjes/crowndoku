@@ -17,6 +17,8 @@ npm run test:e2e     # Playwright: real gestures in desktop Chrome and Pixel 7 t
 npm run bench        # generator surveys in scripts/ (difficulty supply, long level runs)
 ```
 
+**Dev tools.** In `npm run dev`, Settings has a *Dev tools* section (it isn't in production builds). It shows the current puzzle's seed, requested vs. measured difficulty and technique counts. It can jump the progression to any level, or generate a custom puzzle by size, difficulty and seed. Custom puzzles run in a sandbox: they aren't saved, don't count as progress, and finishing one (or reloading) returns you to your level.
+
 Playwright uses the system Google Chrome (`channel: 'chrome'`) and starts its own dev server on port 5179.
 
 ## How to play

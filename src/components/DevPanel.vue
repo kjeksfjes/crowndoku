@@ -1,0 +1,192 @@
+<!-- Dev-only tools (npm run dev). Excluded from production builds via import.meta.env.DEV. -->
+<script setup lang="ts">
+import { computed, ref, watch } from 'vue'
+import { useGame } from '../game/store'
+import { DIFFICULTIES, type Difficulty, type Technique } from '../engine/types'
+import { MAX_SIZE, MIN_SIZE } from '../engine/generator'
+
+const emit = defineEmits<{ close: [] }>()
+const game = useGame()
+const puzzle = game.puzzle
+
+const level = ref(1)
+const size = ref(9)
+const difficulty = ref<Difficulty>('hard')
+const seed = ref(1)
+// The panel mounts with the settings dialog, before any puzzle exists, so
+// the fields follow the current puzzle instead of reading it once.
+watch(game.progressLevel, (n) => (level.value = n), { immediate: true })
+watch(
+  puzzle,
+  (p) => {
+    if (!p) return
+    size.value = p.size
+    difficulty.value = p.requestedDifficulty
+    seed.value = p.seed
+  },
+  { immediate: true },
+)
+const sizes = Array.from({ length: MAX_SIZE - MIN_SIZE + 1 }, (_, i) => MIN_SIZE + i)
+
+const TECHNIQUE_NAMES: Record<Technique, string> = {
+  single: 'single',
+  confinement: 'confinement',
+  neighborhood: 'neighborhood',
+  hallSet: 'hall set',
+  forcing: 'forcing',
+}
+
+const info = computed(() => {
+  const p = puzzle.value
+  const g = game.generation.value
+  if (!p || !g) return null
+  const counts = (Object.keys(TECHNIQUE_NAMES) as Technique[])
+    .filter((t) => p.rating.counts[t] > 0)
+    .map((t) => `${TECHNIQUE_NAMES[t]} ×${p.rating.counts[t]}`)
+    .join(', ')
+  return {
+    head: `${p.size}×${p.size} · seed ${p.seed} · ${g.attempts} ${g.attempts === 1 ? 'attempt' : 'attempts'}`,
+    labels: `asked ${p.requestedDifficulty} → measured ${p.difficulty}${g.fallback ? ' (fallback)' : ''}`,
+    rating: `hardest ${TECHNIQUE_NAMES[p.rating.hardest]} · score ${p.rating.score}`,
+    counts,
+  }
+})
+
+function jump() {
+  if (!Number.isInteger(level.value) || level.value < 1) return
+  game.actions.jumpToLevel(level.value)
+  emit('close')
+}
+
+function generate() {
+  game.actions.playCustom({ size: size.value, difficulty: difficulty.value, seed: seed.value >>> 0 })
+  emit('close')
+}
+
+const reroll = () => (seed.value = Math.floor(Math.random() * 2 ** 31))
+</script>
+
+<template>
+  <section class="dev" aria-label="Developer tools">
+    <h3>Dev tools</h3>
+
+    <p v-if="info" class="info" data-testid="dev-info">
+      <strong>{{ game.sandbox.value ? 'Custom puzzle' : `Level ${game.level.value}` }}</strong> · {{ info.head }}<br />
+      {{ info.labels }}<br />
+      {{ info.rating }}<br />
+      <span class="muted">{{ info.counts }}</span>
+    </p>
+
+    <form class="line" @submit.prevent="jump">
+      <label>Level <input v-model.number="level" type="number" min="1" inputmode="numeric" /></label>
+      <button type="submit" class="btn btn-quiet small">Jump</button>
+    </form>
+
+    <form class="custom" @submit.prevent="generate">
+      <label>
+        Size
+        <select v-model.number="size">
+          <option v-for="s in sizes" :key="s" :value="s">{{ s }}×{{ s }}</option>
+        </select>
+      </label>
+      <label>
+        Difficulty
+        <select v-model="difficulty">
+          <option v-for="d in DIFFICULTIES" :key="d" :value="d">{{ d }}</option>
+        </select>
+      </label>
+      <label class="seed">
+        Seed
+        <span class="seed-row">
+          <input v-model.number="seed" type="number" min="0" inputmode="numeric" />
+          <button type="button" class="btn btn-quiet small" aria-label="Random seed" @click="reroll">🎲</button>
+        </span>
+      </label>
+      <button type="submit" class="btn btn-gold small wide">Play custom puzzle</button>
+      <p class="muted note">Custom puzzles don't affect your progress. Finishing one returns you to your level.</p>
+    </form>
+  </section>
+</template>
+
+<style scoped>
+.dev {
+  margin-top: 18px;
+  padding: 14px 16px;
+  border-radius: 18px;
+  border: 1.5px dashed var(--line);
+  font-size: 0.88rem;
+}
+h3 {
+  margin: 0 0 8px;
+  font-size: 0.72rem;
+  font-weight: 700;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  color: var(--ink-faint);
+}
+.info {
+  margin: 0 0 12px;
+  line-height: 1.5;
+  font-family: ui-monospace, 'SF Mono', Menlo, monospace;
+  font-size: 0.76rem;
+}
+.muted {
+  color: var(--ink-soft);
+}
+.line,
+.custom {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: end;
+  gap: 10px;
+  margin-bottom: 12px;
+}
+label {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-weight: 700;
+  color: var(--ink-soft);
+  font-size: 0.78rem;
+}
+.line label {
+  flex-direction: row;
+  align-items: center;
+  gap: 8px;
+}
+input,
+select {
+  font: inherit;
+  font-size: 0.9rem;
+  padding: 7px 9px;
+  border-radius: 10px;
+  border: 1px solid var(--line);
+  background: var(--surface);
+  color: var(--ink);
+  min-width: 0;
+}
+.line input {
+  width: 6rem;
+}
+.seed {
+  flex: 1;
+}
+.seed-row {
+  display: flex;
+  gap: 6px;
+}
+.seed-row input {
+  flex: 1;
+}
+.small {
+  padding: 0.5rem 0.9rem;
+  font-size: 0.85rem;
+}
+.wide {
+  width: 100%;
+}
+.note {
+  margin: 0;
+  font-size: 0.76rem;
+}
+</style>

@@ -15,7 +15,9 @@ import {
   type Settings,
 } from './persistence'
 import { sound, vibrate, type SoundName } from './audio'
-import { loadLevel, prefetchLevel } from '../worker/client'
+import { loadCustom, loadLevel, prefetchLevel } from '../worker/client'
+import type { GenerateResult } from '../engine/generator'
+import type { CustomPuzzle } from './levels'
 
 /**
  * App-wide game store: wraps a GameSession with Vue reactivity and adds the
@@ -39,6 +41,15 @@ const hint = shallowRef<Hint | null>(null)
 const errorFlash = reactive(new Map<number, number>())
 const announcement = ref('')
 const lastCompletion = ref<CompletedLevel | null>(null)
+/** Generator bookkeeping for the current puzzle (attempts, fallback); shown in the dev panel. */
+const generation = shallowRef<Pick<GenerateResult, 'attempts' | 'fallback'> | null>(null)
+/**
+ * Dev sandbox: a custom puzzle outside the progression. While it is set,
+ * nothing about it is saved or recorded, and the progression's active game
+ * is held in `sandboxStash` until the player returns.
+ */
+const sandbox = shallowRef<CustomPuzzle | null>(null)
+let sandboxStash: ActiveSave | null = null
 /** Bumps on every board change; used to count a hint once per board state. */
 let boardVersion = 0
 let hintCountedAt = -1
@@ -72,6 +83,7 @@ let pendingRestore: ActiveSave | null =
     : null
 
 function activeSave(): ActiveSave | null {
+  if (sandbox.value) return sandboxStash
   if (status.value === 'loading' || status.value === 'error') return pendingRestore
   const s = session.value
   if (!s || status.value !== 'playing') return null
@@ -150,6 +162,7 @@ const crownStatus = (s: GameSession) => `${s.crownCount()} of ${s.size} crowns.`
 // ---- level lifecycle ----
 async function startLevel(n: number, restore: ActiveSave | null = null) {
   const token = ++loadToken
+  sandbox.value = null
   pendingRestore = restore
   status.value = 'loading'
   loadError.value = null
@@ -157,8 +170,10 @@ async function startLevel(n: number, restore: ActiveSave | null = null) {
   errorFlash.clear()
   pauseClock()
   try {
-    const { puzzle } = await loadLevel(n)
+    const result = await loadLevel(n)
+    const { puzzle } = result
     if (token !== loadToken) return
+    generation.value = result
     const restored = restore ? restoreSession(restore, puzzle) : null
     pendingRestore = null
     const s = new GameSession(puzzle, { autoEliminate: settings.autoEliminate, state: restored ?? undefined, wrap: (x) => reactive(x) as typeof x })
@@ -181,8 +196,45 @@ async function startLevel(n: number, restore: ActiveSave | null = null) {
   }
 }
 
+async function startCustom(custom: CustomPuzzle) {
+  if (!sandbox.value) sandboxStash = activeSave() ?? pendingRestore
+  const token = ++loadToken
+  sandbox.value = custom
+  status.value = 'loading'
+  loadError.value = null
+  hint.value = null
+  errorFlash.clear()
+  pauseClock()
+  try {
+    const result = await loadCustom(custom)
+    if (token !== loadToken) return
+    generation.value = result
+    session.value = new GameSession(result.puzzle, { autoEliminate: settings.autoEliminate, wrap: (x) => reactive(x) as typeof x })
+    boardVersion++
+    elapsedBase = 0
+    segmentStart = null
+    status.value = 'playing'
+    resumeClock()
+    announce(`Custom ${custom.size} by ${custom.size} puzzle, ${result.puzzle.difficulty}.`)
+  } catch (e) {
+    if (token !== loadToken) return
+    console.error(e)
+    status.value = 'error'
+    loadError.value = e instanceof Error ? e.message : String(e)
+  }
+}
+
 function complete(s: GameSession) {
   pauseClock()
+  if (sandbox.value) {
+    // Sandbox wins are not progress: show the overlay, record nothing.
+    lastCompletion.value = { level: 0, timeMs: Math.round(elapsed()), mistakes: s.state.mistakes, hints: s.state.hintsUsed }
+    status.value = 'complete'
+    hint.value = null
+    setTimeout(() => play('complete'), 260)
+    announce('Puzzle complete!')
+    return
+  }
   const record: CompletedLevel = {
     level: level.value,
     timeMs: Math.round(elapsed()),
@@ -316,11 +368,23 @@ export const actions = {
   },
 
   nextLevel() {
-    void startLevel(progress.level)
+    void startLevel(progress.level, sandbox.value ? sandboxStash : null)
   },
 
   retryLoad() {
-    void startLevel(progress.level, pendingRestore)
+    if (sandbox.value) void startCustom(sandbox.value)
+    else void startLevel(progress.level, pendingRestore)
+  },
+
+  /** Dev: play a puzzle outside the progression. */
+  playCustom(custom: CustomPuzzle) {
+    void startCustom(custom)
+  },
+
+  /** Dev: move the progression to any level. */
+  jumpToLevel(n: number) {
+    sandboxStash = null
+    void startLevel(n)
   },
 
   resetLevel() {
@@ -366,6 +430,9 @@ export function useGame() {
     autoCross,
     crownCount,
     canUndo,
+    generation,
+    sandbox,
+    progressLevel: computed(() => progress.level),
     solvedCount: computed(() => progress.completed.length),
     config: computed(() => levelConfig(level.value)),
     elapsed,

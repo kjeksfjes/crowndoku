@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ref, watch } from 'vue'
+import { defineAsyncComponent, ref, watch } from 'vue'
 import SheetDialog from './SheetDialog.vue'
 import { settings } from '../game/store'
 import { hapticsSupported } from '../game/audio'
@@ -7,6 +7,8 @@ import { hapticsSupported } from '../game/audio'
 const props = defineProps<{ open: boolean; puzzleId: string | null; solved: number }>()
 const emit = defineEmits<{ close: []; reset: []; howTo: [] }>()
 const confirmReset = ref(false)
+// Vite replaces import.meta.env.DEV with false in production, so the panel isn't bundled.
+const DevPanel = import.meta.env.DEV ? defineAsyncComponent(() => import('./DevPanel.vue')) : null
 
 watch(
   () => props.open,
@@ -86,6 +88,8 @@ function doReset() {
         </span>
       </div>
     </div>
+
+    <component :is="DevPanel" v-if="DevPanel" @close="emit('close')" />
 
     <p class="meta">
       {{ solved }} {{ solved === 1 ? 'level' : 'levels' }} solved<span v-if="puzzleId"> · puzzle {{ puzzleId }}</span>

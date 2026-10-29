@@ -169,3 +169,22 @@ test.describe('keyboard', () => {
     await expect(page.getByTestId('announcer')).not.toBeEmpty()
   })
 })
+
+test.describe('dev tools', () => {
+  test('a custom puzzle plays in a sandbox and leaves progress alone', async ({ page }) => {
+    await openGame(page)
+    await tap(page, L1.wrongCell)
+    await page.getByRole('button', { name: 'Settings' }).click()
+    const dev = page.getByRole('region', { name: 'Developer tools' })
+    await dev.getByLabel('Size').selectOption('7')
+    await dev.getByLabel('Difficulty').selectOption('medium')
+    await dev.getByRole('button', { name: 'Play custom puzzle' }).click()
+    await expect(page.getByTestId('level')).toHaveText('7×7')
+    await expect(page.locator('.cell')).toHaveCount(49)
+    // The progression game, with its cross, is still what a reload brings back.
+    await page.reload()
+    await page.locator('.cell').first().waitFor()
+    await expect(page.getByTestId('level')).toHaveText('1')
+    await expect(crossIn(page, L1.wrongCell)).toHaveCount(1)
+  })
+})
