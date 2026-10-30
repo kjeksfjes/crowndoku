@@ -169,9 +169,7 @@ class SoundEngine {
   }
 
   /**
-   * `step` raises 'crown' (a run of correct crowns) and 'rate' (crowns
-   * revealed on completion) by that many pentatonic notes. For 'region' it
-   * counts pentatonic notes from C6, so a run ending on step 0 resolves there.
+   * `step` picks the note of 'rate': one per crown revealed on completion.
    */
   play(name: SoundName, step = 0) {
     if (!this.enabled || !this.ctx || !this.master || this.ctx.state !== 'running') return
@@ -194,12 +192,10 @@ class SoundEngine {
         this.randomTick(t, name === 'drag' ? { from: 1600, to: 1100, gain: 0.09 } : { from: 1100, to: 780, gain: 0.08 })
         return
       }
-      case 'crown': {
-        const up = semitones(PENTATONIC_ST[Math.min(step, PENTATONIC_ST.length - 1)])
-        this.bell(t, 880 * up, 0.2, 0.55)
-        this.bell(t + 0.085, 1318.5 * up, 0.18, 0.75)
+      case 'crown':
+        this.bell(t, 880, 0.2, 0.55)
+        this.bell(t + 0.085, 1318.5, 0.18, 0.75)
         return
-      }
       case 'rate': {
         // C6 E6 G6 for the first, second and third crown.
         const notes = [1046.5, 1318.5, 1568]
@@ -216,14 +212,9 @@ class SoundEngine {
         this.bell(t, 659.3, 0.09, 0.4)
         this.bell(t + 0.07, 987.8, 0.08, 0.5)
         return
-      case 'region': {
-        // Pentatonic notes walking up the octaves (step -5 is C5, step 0 is C6).
-        const scale = PENTATONIC_ST.length - 1
-        const octave = Math.floor(step / scale)
-        const st = 12 * octave + PENTATONIC_ST[step - octave * scale]
-        this.bell(t, 1046.5 * semitones(st), 0.13, 0.7)
-        return
-      }
+      case 'region':
+        // C6, the root of the chord that follows.
+        return this.bell(t, 1046.5, 0.13, 0.7)
       case 'complete': {
         // A soft C major chord with a high C on top.
         for (const f of [523.25, 659.3, 784]) this.tone(t, 'sine', f, f, 0.07, 1.6, 4000, 0.05)

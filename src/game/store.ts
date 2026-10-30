@@ -57,8 +57,6 @@ const sandbox = shallowRef<CustomPuzzle | null>(null)
 const replay = ref<number | null>(null)
 let sandboxStash: ActiveSave | null = null
 const awayFromProgression = () => sandbox.value !== null || replay.value !== null
-/** Correct crowns in a row; each one chimes a step higher, a slip resets it. */
-let crownStreak = 0
 /** Sheen across a region whose crown was just placed. */
 const shimmer = shallowRef<{ cells: number[]; token: number } | null>(null)
 let shimmerToken = 0
@@ -158,7 +156,6 @@ function startShimmer(s: GameSession, crown: number) {
 
 /** Fresh board: reset per-level feedback state. */
 function resetLevelFeedback() {
-  crownStreak = 0
   shimmer.value = null
   stopFinale()
 }
@@ -358,7 +355,7 @@ function playable(): GameSession | null {
 
 function crownFeedback(s: GameSession, cell: number, result: ReturnType<GameSession['toggleCrown']>) {
   if (result === 'placed') {
-    play('crown', crownStreak++)
+    play('crown')
     startShimmer(s, cell)
     haptic(12)
     announce(`Crown placed. ${crownStatus(s)}`)
@@ -369,7 +366,6 @@ function crownFeedback(s: GameSession, cell: number, result: ReturnType<GameSess
     play('miss')
     announce('A crown already rules that cell out.')
   } else if (result === 'miss') {
-    crownStreak = 0
     flashError(cell)
     play('miss')
     haptic([16, 40, 16])
@@ -449,7 +445,6 @@ export const actions = {
     if (hintCountedAt !== boardVersion) {
       hintCountedAt = boardVersion
       s.recordHintUsed()
-      crownStreak = 0
       persist()
     }
     hint.value = h

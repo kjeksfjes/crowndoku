@@ -37,7 +37,7 @@ The theme follows the device's light or dark appearance; **Settings → Appearan
 
 A crown is checked against the solution the instant it is placed, and either way the result is final. A correct crown stays for good. A wrong crown never stays on the board: it flashes red and leaves a permanent **miss**, a muted red ✕. No tap, drag, undo or restart removes either one. *Auto-cross* (on by default) shows every cell a correct crown rules out, over any cross you put there yourself, and those cells are settled too.
 
-**Crowns per level.** Every mistake and every hint is a slip. A solve earns 3 crowns with no slips, 2 with one or two, and 1 otherwise. The crowns still at stake show next to the level number. Solving a board plays a short win sequence: the marks clear, each region merges into one solid shape and lights up in turn with a rising note, and then the crowns you kept fly from the top bar into the completion card. Any tap or key skips to the end, and reduced motion starts there. Tap the level number to see every reached level with its crowns and replay any of them; a replay keeps your best result and never moves you back in the progression. Correct crowns in a row chime a step higher each time, and a sheen sweeps across the region of each crown you place.
+**Crowns per level.** Every mistake and every hint is a slip. A solve earns 3 crowns with no slips, 2 with one or two, and 1 otherwise. The crowns still at stake show next to the level number. Solving a board plays a short win sequence: the marks clear, each region merges into one solid shape and lights up in turn with a note, and then the crowns you kept fly from the top bar into the completion card. Any tap or key skips to the end, and reduced motion starts there. Tap the level number to see every reached level with its crowns and replay any of them; a replay keeps your best result and never moves you back in the progression. A sheen sweeps across the region of each crown you place.
 
 ## Architecture
 
@@ -121,7 +121,7 @@ One versioned JSON document in `localStorage` holds settings, the current level,
 
 ## Sound
 
-Every effect is synthesised with the Web Audio API: a filtered tick for crosses, a rate-limited softer tick while dragging, a two-note bell chime for a correct crown, a muted falling tone for a miss, a soft pop for undo, a rising pentatonic note per region resolving into a soft chord for completion, and one chime per crown as it lands on the card. Chimes run through a short, dark echo. The audio context starts on the first user gesture. Volume and mute are saved, and haptics (Vibration API) are used where available.
+Every effect is synthesised with the Web Audio API: a filtered tick for crosses, a rate-limited softer tick while dragging, a two-note bell chime for a correct crown, a muted falling tone for a miss, a soft pop for undo, a bell note per region resolving into a soft chord for completion, and one chime per crown as it lands on the card. Chimes run through a short, dark echo. The audio context starts on the first user gesture. Volume and mute are saved, and haptics (Vibration API) are used where available.
 
 ## Known limitations
 

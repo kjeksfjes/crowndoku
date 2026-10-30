@@ -7,7 +7,7 @@ import { sound } from './audio'
  *
  * 1. Crosses fade and regions merge into solid shapes.
  * 2. Region by region, in crown order from the top row, a sheen spreads from
- *    the crown with a rising note; the last region lands on the tonic, then a chord.
+ *    the crown with a bell note; a chord follows the last one.
  * 3. The card rises and the crowns still at stake fly from the top bar into it.
  *
  * Any tap or key skips to the end; reduced motion starts there. All times
@@ -63,7 +63,7 @@ export function startFinale(regions: number) {
   finale.departed = 0
   if (reducedMotion()) return skipFinale()
   const t = finaleTimeline(regions)
-  for (let k = 0; k < regions; k++) timers.push(setTimeout(() => sound.play('region', k - (regions - 1)), t.regionAt(k)))
+  for (let k = 0; k < regions; k++) timers.push(setTimeout(() => sound.play('region'), t.regionAt(k)))
   timers.push(setTimeout(playChord, t.chordAt))
 }
 
