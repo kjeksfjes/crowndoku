@@ -55,6 +55,8 @@ let boardVersion = 0
 let hintCountedAt = -1
 let loadToken = 0
 let flashToken = 0
+/** Cell whose tap just played a tick; a drag starting there continues from that sound. */
+let tickedCell: number | null = null
 
 // ---- clock (only runs while playing and visible) ----
 let elapsedBase = 0
@@ -287,6 +289,7 @@ export const actions = {
     const s = playable()
     if (!s) return
     const result = s.tap(cell)
+    tickedCell = result === 'ignored' ? null : cell
     if (result === 'ignored') return
     play(result === 'crossed' ? 'cross' : 'erase')
     changed()
@@ -310,7 +313,10 @@ export const actions = {
   },
 
   dragStart(cell: number) {
-    playable()?.beginDrag(cell)
+    const s = playable()
+    if (!s) return
+    s.beginDrag(cell)
+    sound.startDrag(tickedCell === cell)
   },
 
   dragEnter(cell: number) {

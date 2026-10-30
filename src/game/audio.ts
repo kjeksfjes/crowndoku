@@ -11,8 +11,37 @@ export type SoundName = 'cross' | 'drag' | 'erase' | 'dragErase' | 'crown' | 'mi
 /** Minimum gap between drag ticks, so fast swipes don't turn into a buzz. */
 const DRAG_TICK_MS = 55
 
-/** ±6% pitch wobble, so repeated ticks don't sound machine-identical. */
-const vary = () => 0.94 + Math.random() * 0.12
+/**
+ * How drag ticks are pitched (prototype, switchable in dev tools):
+ * - random: every tick gets the same random variation as taps.
+ * - scale: the tap that starts a drag is the first note; each further cell
+ *   climbs a pentatonic scale from that exact pitch (erasing descends).
+ *   Past the top note, ticks vary randomly around it like taps do.
+ */
+export type DragSoundStyle = 'random' | 'scale'
+
+/** Random pitch spread for ticks, in semitones (1 semitone ≈ 6%). */
+const PITCH_SPREAD_ST = 1
+/** Consecutive ticks differ by at least this much, so no two in a row sound alike. */
+const MIN_PITCH_STEP_ST = 0.35
+/** Random loudness spread for ticks, in dB. */
+const GAIN_SPREAD_DB = 1.5
+/** Major pentatonic steps over one octave, in semitones: any run sounds consonant. */
+const PENTATONIC_ST = [0, 2, 4, 7, 9, 12]
+/** Scale notes after the first sit a touch below the opening tap's loudness. */
+const SCALE_GAIN = 0.85
+
+interface Tick {
+  from: number
+  to: number
+  gain: number
+}
+const CROSS_TICK: Tick = { from: 1750, to: 1150, gain: 0.16 }
+const ERASE_TICK: Tick = { from: 1150, to: 800, gain: 0.12 }
+
+const semitones = (st: number) => 2 ** (st / 12)
+const decibels = (db: number) => 10 ** (db / 20)
+const spread = (range: number) => (Math.random() * 2 - 1) * range
 
 type Wave = OscillatorType
 
@@ -21,6 +50,13 @@ class SoundEngine {
   private master: GainNode | null = null
   private echo: GainNode | null = null
   private lastDragTick = 0
+  private lastPitchSt = 0
+  private dragStep = 0
+  /** The last tap tick as actually played (after variation). */
+  private lastTap: Tick | null = null
+  /** First note of the current drag's scale. */
+  private dragRoot: Tick | null = null
+  dragStyle: DragSoundStyle = 'random'
   enabled = true
   private volume = 0.7
 
@@ -67,20 +103,63 @@ class SoundEngine {
     return input
   }
 
+  /**
+   * Call when a drag begins. `fromTap`: the press that started it already
+   * played a tap tick, which then counts as the scale's first note.
+   */
+  startDrag(fromTap: boolean) {
+    this.dragRoot = fromTap ? this.lastTap : null
+    this.dragStep = this.dragRoot ? 1 : 0
+  }
+
+  /** Random pitch offset that never lands right next to the previous one. */
+  private randomPitchSt(): number {
+    let st = spread(PITCH_SPREAD_ST)
+    // Two retries at most; the rare near-repeat after that is harmless.
+    for (let i = 0; i < 2 && Math.abs(st - this.lastPitchSt) < MIN_PITCH_STEP_ST; i++) st = spread(PITCH_SPREAD_ST)
+    this.lastPitchSt = st
+    return st
+  }
+
+  /** A tick with random pitch and loudness. Returns what was played. */
+  private randomTick(t: number, base: Tick): Tick {
+    const ratio = semitones(this.randomPitchSt())
+    const played = { from: base.from * ratio, to: base.to * ratio, gain: base.gain * decibels(spread(GAIN_SPREAD_DB)) }
+    this.tick(t, played.from, played.to, played.gain)
+    return played
+  }
+
+  /** The next note of the drag's scale, measured from its root. */
+  private scaleTick(t: number, fallback: Tick, direction: 1 | -1) {
+    const root = this.dragRoot ?? fallback
+    const top = PENTATONIC_ST.length - 1
+    const step = this.dragStep++
+    // Climb the scale; once past the top, wobble around it instead of repeating it.
+    const st = step <= top ? PENTATONIC_ST[step] : PENTATONIC_ST[top] + this.randomPitchSt()
+    const ratio = semitones(direction * st)
+    this.tick(t, root.from * ratio, root.to * ratio, root.gain * SCALE_GAIN * decibels(spread(GAIN_SPREAD_DB)))
+  }
+
   play(name: SoundName) {
     if (!this.enabled || !this.ctx || !this.master || this.ctx.state !== 'running') return
     const t = this.ctx.currentTime + 0.005
     switch (name) {
       case 'cross':
-        return this.tick(t, 1750 * vary(), 1150, 0.16)
+        this.lastTap = this.randomTick(t, CROSS_TICK)
+        return
       case 'erase':
-        return this.tick(t, 1150 * vary(), 800, 0.12)
+        this.lastTap = this.randomTick(t, ERASE_TICK)
+        return
       case 'drag':
       case 'dragErase': {
         const now = performance.now()
         if (now - this.lastDragTick < DRAG_TICK_MS) return
         this.lastDragTick = now
-        return name === 'drag' ? this.tick(t, 1600 * vary(), 1100, 0.09) : this.tick(t, 1100 * vary(), 780, 0.08)
+        if (this.dragStyle === 'scale') {
+          return name === 'drag' ? this.scaleTick(t, CROSS_TICK, 1) : this.scaleTick(t, ERASE_TICK, -1)
+        }
+        this.randomTick(t, name === 'drag' ? { from: 1600, to: 1100, gain: 0.09 } : { from: 1100, to: 780, gain: 0.08 })
+        return
       }
       case 'crown':
         this.bell(t, 880, 0.2, 0.55)

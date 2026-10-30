@@ -4,6 +4,7 @@ import { computed, ref, watch } from 'vue'
 import { useGame } from '../game/store'
 import { DIFFICULTIES, type Difficulty, type Technique } from '../engine/types'
 import { MAX_SIZE, MIN_SIZE } from '../engine/generator'
+import { sound, type DragSoundStyle } from '../game/audio'
 
 const emit = defineEmits<{ close: [] }>()
 const game = useGame()
@@ -63,6 +64,9 @@ function generate() {
   emit('close')
 }
 
+const dragStyle = ref<DragSoundStyle>(sound.dragStyle)
+watch(dragStyle, (v) => (sound.dragStyle = v))
+
 const reroll = () => (seed.value = Math.floor(Math.random() * 2 ** 31))
 </script>
 
@@ -76,6 +80,12 @@ const reroll = () => (seed.value = Math.floor(Math.random() * 2 ** 31))
       {{ info.rating }}<br />
       <span class="muted">{{ info.counts }}</span>
     </p>
+
+    <fieldset class="line sound">
+      <legend>Drag sound</legend>
+      <label><input v-model="dragStyle" type="radio" value="random" /> Random</label>
+      <label><input v-model="dragStyle" type="radio" value="scale" /> Rising scale</label>
+    </fieldset>
 
     <form class="line" @submit.prevent="jump">
       <label>Level <input v-model.number="level" type="number" min="1" inputmode="numeric" /></label>
@@ -170,6 +180,26 @@ select {
 }
 .seed {
   flex: 1;
+}
+.sound {
+  border: 0;
+  padding: 0;
+  margin: 0 0 12px;
+  align-items: center;
+}
+.sound legend {
+  float: left;
+  margin-right: 12px;
+  font-weight: 700;
+  font-size: 0.78rem;
+  color: var(--ink-soft);
+}
+.sound label {
+  flex-direction: row;
+  align-items: center;
+  gap: 6px;
+  font-weight: 600;
+  color: var(--ink);
 }
 .seed-row {
   display: flex;
