@@ -34,14 +34,22 @@ test.describe('gestures', () => {
     await expect(crownIn(page, target)).toHaveCount(0)
   })
 
-  test('a wrong crown shows a red cross, then settles into a normal cross', async ({ page }) => {
+  test('a wrong crown flashes red, then stays as a permanent miss', async ({ page }) => {
     await openGame(page)
+    const target = cell(page, L1.wrongCell)
     await doubleTap(page, L1.wrongCell)
     await expect(crownIn(page, L1.wrongCell)).toHaveCount(0)
-    await expect(cell(page, L1.wrongCell).locator('svg.cross.is-error')).toHaveCount(1)
-    await expect(cell(page, L1.wrongCell).locator('svg.cross.is-error')).toHaveCount(0, { timeout: 2000 })
-    await expect(crossIn(page, L1.wrongCell)).toHaveCount(1)
+    await expect(target.locator('svg.cross.is-error')).toHaveCount(1)
+    await expect(target.locator('svg.cross.is-error')).toHaveCount(0, { timeout: 2000 })
+    await expect(target.locator('svg.cross.is-miss')).toHaveCount(1)
     await expect(page.getByTestId('crown-count')).toContainText(`0/${L1.n}`)
+    // Neither a tap nor undo removes it.
+    await page.waitForTimeout(400)
+    await tap(page, L1.wrongCell)
+    await expect(page.getByRole('button', { name: 'Undo' })).toBeDisabled()
+    await page.reload()
+    await page.locator('.cell').first().waitFor()
+    await expect(target.locator('svg.cross.is-miss')).toHaveCount(1)
   })
 
   test('dragging crosses every visited cell, places no crowns, and undoes as one step', async ({ page }) => {

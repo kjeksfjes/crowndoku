@@ -161,6 +161,12 @@ function flashError(cell: number) {
   }, ERROR_FLASH_MS)
 }
 
+/** A tap on a permanent miss: a nudge, no change. */
+function lockedFeedback(cell: number) {
+  flashError(cell)
+  announce("A miss can't be removed.")
+}
+
 function changed() {
   boardVersion++
   hint.value = null
@@ -287,8 +293,10 @@ function crownFeedback(s: GameSession, cell: number, result: ReturnType<GameSess
     flashError(cell)
     play('miss')
     haptic([16, 40, 16])
-    announce('Not a crown there. Marked with a cross.')
+    announce('Not a crown there. That miss stays on the board.')
     changed()
+  } else if (result === 'locked') {
+    lockedFeedback(cell)
   }
 }
 
@@ -297,7 +305,8 @@ export const actions = {
     const s = playable()
     if (!s) return
     const result = s.tap(cell)
-    tickedCell = result === 'ignored' ? null : cell
+    tickedCell = result === 'ignored' || result === 'locked' ? null : cell
+    if (result === 'locked') return lockedFeedback(cell)
     if (result === 'ignored') return
     tapHaptic()
     play(result === 'crossed' ? 'cross' : 'erase')

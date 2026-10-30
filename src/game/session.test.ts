@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { GameSession, CROSS, CROWN, EMPTY } from './session'
+import { GameSession, CROSS, CROWN, EMPTY, MISS } from './session'
 import { generatePuzzle } from '../engine/generator'
 import { attackedCells } from '../engine/rules'
 
@@ -29,15 +29,14 @@ describe('GameSession', () => {
     expect(s.state.marks.every((m) => m === EMPTY)).toBe(true)
   })
 
-  it('double tap on a crossed cell restores the cross before trying the crown', () => {
+  it('a wrong double tap on a crossed cell leaves a miss and no history for that cell', () => {
     const s = make()
     s.tap(wrong) // cross
     s.tap(wrong) // first tap of the double: clears it
     expect(s.doubleTap(wrong)).toBe('miss')
-    expect(s.state.marks[wrong]).toBe(CROSS)
+    expect(s.state.marks[wrong]).toBe(MISS)
     expect(s.state.mistakes).toBe(1)
-    // The miss changed nothing, so only the original cross is in the history.
-    expect(s.state.history.map((t) => t.kind)).toEqual(['tap'])
+    expect(s.state.history).toEqual([])
   })
 
   it('an ignored first tap never rolls back an older transaction', () => {
@@ -59,11 +58,43 @@ describe('GameSession', () => {
     expect(s.state.marks[ruledOut]).toBe(EMPTY)
   })
 
-  it('a wrong crown becomes a cross and counts a mistake', () => {
+  it('a wrong crown becomes a permanent miss and counts a mistake', () => {
     const s = make()
     expect(s.toggleCrown(wrong)).toBe('miss')
-    expect(s.state.marks[wrong]).toBe(CROSS)
+    expect(s.state.marks[wrong]).toBe(MISS)
     expect(s.state.mistakes).toBe(1)
+  })
+
+  it('nothing removes a miss: tap, crown, drag, undo or restart', () => {
+    const s = make()
+    s.tap(answer[0])
+    s.toggleCrown(wrong)
+    expect(s.tap(wrong)).toBe('locked')
+    expect(s.toggleCrown(wrong)).toBe('locked')
+    s.tap(answer[0]) // clear the cross so a drag from here erases nothing but paints
+    s.beginDrag(wrong)
+    s.dragOver(wrong)
+    s.endDrag()
+    while (s.undo());
+    s.reset()
+    expect(s.state.marks[wrong]).toBe(MISS)
+    expect(s.state.mistakes).toBe(1)
+  })
+
+  it('undo skips over a miss to earlier actions', () => {
+    const s = make()
+    s.tap(wrong) // a cross on the cell that will be missed
+    s.tap(answer[1])
+    s.toggleCrown(wrong)
+    expect(s.undo()?.cell).toBe(answer[1])
+    expect(s.undo()).toBeNull() // the earlier cross on the miss cell was forgotten
+    expect(s.state.marks[wrong]).toBe(MISS)
+  })
+
+  it('counts misses as ruled-out cells for hints', () => {
+    const s = make()
+    s.toggleCrown(wrong)
+    expect(s.crossCells()).toContain(wrong)
   })
 
   it('a drag folds the starting tap in and undoes as one step', () => {

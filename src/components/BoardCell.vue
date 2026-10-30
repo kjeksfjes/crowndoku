@@ -2,7 +2,7 @@
 import { computed } from 'vue'
 import CrownIcon from './CrownIcon.vue'
 
-export type CellMark = 'empty' | 'cross' | 'auto' | 'crown'
+export type CellMark = 'empty' | 'cross' | 'auto' | 'crown' | 'miss'
 export type HintRole = 'eliminate' | 'place' | 'probe' | null
 /** 'in' the reasoning (ringed), 'target' acted on by the hint, 'out' dimmed, 'none' no hint. */
 export type HintFocus = 'in' | 'target' | 'out' | 'none'
@@ -58,10 +58,10 @@ const tileStyle = computed(() => {
     <span class="tile" :style="tileStyle" aria-hidden="true" />
     <Transition name="mark">
       <svg
-        v-if="mark === 'cross' || mark === 'auto'"
+        v-if="mark === 'cross' || mark === 'auto' || mark === 'miss'"
         :key="`${mark}-${errorKey}`"
         class="cross"
-        :class="{ 'is-auto': mark === 'auto', 'is-error': errorKey > 0 }"
+        :class="{ 'is-auto': mark === 'auto', 'is-miss': mark === 'miss', 'is-error': errorKey > 0 }"
         viewBox="0 0 24 24"
         aria-hidden="true"
       >
@@ -120,6 +120,11 @@ const tileStyle = computed(() => {
 /* Same size as a manual cross; lighter, so player marks still stand out. */
 .cross.is-auto {
   opacity: 0.55;
+}
+/* A permanent miss: a muted red cross, set apart from the player's own marks. */
+.cross.is-miss {
+  color: var(--miss);
+  opacity: 0.85;
 }
 .cross.is-error {
   color: var(--danger);

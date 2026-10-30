@@ -1,5 +1,5 @@
 import type { Puzzle } from '../engine/types'
-import { CROWN, EMPTY, HISTORY_LIMIT, type Mark, type SessionState, type Transaction, type TxKind } from './session'
+import { CROWN, EMPTY, HISTORY_LIMIT, MISS, type HistoryMark, type Mark, type SessionState, type Transaction, type TxKind } from './session'
 
 /**
  * Local persistence. One versioned JSON document in localStorage.
@@ -48,7 +48,7 @@ export interface ActiveSave {
   seed: number
   size: number
   generatorVersion: number
-  /** One digit per cell: 0 empty, 1 cross, 2 crown. */
+  /** One digit per cell: 0 empty, 1 cross, 2 crown, 3 miss. */
   marks: string
   /** Compact transactions: [kind, cell, cell0, from0, to0, cell1, from1, to1, …]. */
   history: number[][]
@@ -98,7 +98,7 @@ function parseActive(raw: unknown): ActiveSave | null {
   if (!isObj(raw)) return null
   const { level, seed, size, generatorVersion, marks, history, mistakes, hintsUsed, elapsedMs } = raw
   if (!isPos(level) || !isNat(seed) || !isPos(size) || !isPos(generatorVersion)) return null
-  if (typeof marks !== 'string' || !/^[012]*$/.test(marks) || marks.length !== (size as number) ** 2) return null
+  if (typeof marks !== 'string' || !/^[0-3]*$/.test(marks) || marks.length !== (size as number) ** 2) return null
   if (!isNat(mistakes) || !isNat(hintsUsed) || !isNat(elapsedMs)) return null
   const hist = Array.isArray(history) ? history.filter((h) => Array.isArray(h) && h.every(isNat)) : []
   return { level, seed, size, generatorVersion, marks, history: hist as number[][], mistakes, hintsUsed, elapsedMs }
@@ -165,8 +165,10 @@ export function restoreSession(active: ActiveSave, puzzle: Puzzle): Partial<Sess
   const { size, solution } = puzzle
   if (active.size !== size || active.seed !== puzzle.seed || active.generatorVersion !== puzzle.generatorVersion) return null
   const marks = [...active.marks].map(Number) as Mark[]
+  // Crowns must be solution cells, misses must not.
   for (let cell = 0; cell < marks.length; cell++) {
-    if (marks[cell] === CROWN && solution[Math.floor(cell / size)] !== cell % size) return null
+    const isAnswer = solution[Math.floor(cell / size)] === cell % size
+    if ((marks[cell] === CROWN && !isAnswer) || (marks[cell] === MISS && isAnswer)) return null
   }
   // A finished board is never saved as an active game.
   if (marks.filter((m) => m === CROWN).length === size) return null
@@ -193,11 +195,12 @@ function decodeHistory(raw: number[][], marks: readonly Mark[], isAnswer: (cell:
       if (cell >= n || from > CROWN || to > CROWN) return []
       // Undo/redo must never be able to put a crown on a wrong cell.
       if ((from === CROWN || to === CROWN) && !isAnswer(cell)) return []
-      changes.push({ cell, from: from as Mark, to: to as Mark })
+      changes.push({ cell, from: from as HistoryMark, to: to as HistoryMark })
     }
     history.push({ kind, cell: cellPlus1 - 1, changes })
   }
   // Undoing every transaction from the current board must be consistent.
+  // Misses are outside the history, so an entry touching one fails here.
   const board = marks.slice()
   for (let t = history.length - 1; t >= 0; t--) {
     const changes = history[t].changes
@@ -206,7 +209,7 @@ function decodeHistory(raw: number[][], marks: readonly Mark[], isAnswer: (cell:
       board[changes[i].cell] = changes[i].from
     }
   }
-  // An untrimmed history starts from an empty board; a trimmed one may not.
-  if (raw.length < HISTORY_LIMIT && board.some((m) => m !== EMPTY)) return []
+  // An untrimmed history starts from a board holding only misses; a trimmed one may not.
+  if (raw.length < HISTORY_LIMIT && board.some((m) => m !== EMPTY && m !== MISS)) return []
   return history
 }

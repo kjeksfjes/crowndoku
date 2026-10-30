@@ -1,12 +1,13 @@
 import { describe, expect, it } from 'vitest'
 import { encodeHistory, encodeMarks, parseSave, restoreSession, DEFAULT_SETTINGS, type ActiveSave } from './persistence'
-import { GameSession, CROSS, CROWN } from './session'
+import { GameSession, CROSS, CROWN, MISS } from './session'
 import { generatePuzzle } from '../engine/generator'
 
 const { puzzle } = generatePuzzle({ size: 6, seed: 3, difficulty: 'easy' })
 const n = puzzle.size
 const answer = puzzle.solution.map((c, r) => r * n + c)
 const wrong = [...Array(n * n).keys()].find((c) => !answer.includes(c))!
+const wrong2 = [...Array(n * n).keys()].find((c) => !answer.includes(c) && c !== wrong)!
 
 function saveOf(s: GameSession): ActiveSave {
   return {
@@ -27,18 +28,26 @@ describe('persistence', () => {
     const s = new GameSession(puzzle, { autoEliminate: false })
     s.toggleCrown(answer[1])
     s.tap(wrong)
-    s.toggleCrown(wrong === 0 ? 1 : 0)
+    s.toggleCrown(wrong2)
     const restored = new GameSession(puzzle, { autoEliminate: false, state: restoreSession(saveOf(s), puzzle)! })
     expect(restored.state.marks).toEqual(s.state.marks)
     expect(restored.state.mistakes).toBe(s.state.mistakes)
     while (restored.undo());
-    expect(restored.state.marks.every((m) => m === 0)).toBe(true)
+    // Undo clears everything except the permanent miss.
+    expect(restored.state.marks.filter((m) => m !== 0)).toEqual([MISS])
   })
 
   it('rejects a save with a crown outside the solution', () => {
     const s = new GameSession(puzzle, { autoEliminate: false })
     const save = saveOf(s)
     save.marks = save.marks.slice(0, wrong) + String(CROWN) + save.marks.slice(wrong + 1)
+    expect(restoreSession(save, puzzle)).toBeNull()
+  })
+
+  it('rejects a save with a miss on a solution cell', () => {
+    const s = new GameSession(puzzle, { autoEliminate: false })
+    const save = saveOf(s)
+    save.marks = save.marks.slice(0, answer[0]) + String(MISS) + save.marks.slice(answer[0] + 1)
     expect(restoreSession(save, puzzle)).toBeNull()
   })
 

@@ -3,7 +3,7 @@ import { computed, onBeforeUnmount, ref, watch } from 'vue'
 import BoardCell, { type CellMark, type HintFocus, type HintRole } from './BoardCell.vue'
 import { useGame } from '../game/store'
 import { GestureRecognizer } from '../game/gestures'
-import { CROSS, CROWN } from '../game/session'
+import { CROSS, CROWN, MISS } from '../game/session'
 import { assignRegionColors, PALETTE } from '../ui/palette'
 import { settings } from '../game/store'
 import { registerHapticSwitch, switchHapticsSupported } from '../game/haptics'
@@ -81,7 +81,7 @@ const crownOrder = computed(() => {
 function cellLabel(cell: number, mark: CellMark): string {
   const n = size.value
   const region = PALETTE[colors.value[puzzle.value.regions[cell]]].name
-  const state = { empty: 'empty', cross: 'crossed out', auto: 'ruled out', crown: 'crown' }[mark]
+  const state = { empty: 'empty', cross: 'crossed out', auto: 'ruled out', crown: 'crown', miss: 'missed guess' }[mark]
   return `Row ${Math.floor(cell / n) + 1}, column ${(cell % n) + 1}, ${region} region, ${state}`
 }
 
@@ -91,7 +91,7 @@ const cells = computed(() => {
   const auto = game.autoCross.value
   const hv = hintView.value
   return marks.map((m, cell) => {
-    const mark: CellMark = m === CROWN ? 'crown' : m === CROSS ? 'cross' : auto?.[cell] ? 'auto' : 'empty'
+    const mark: CellMark = m === CROWN ? 'crown' : m === MISS ? 'miss' : m === CROSS ? 'cross' : auto?.[cell] ? 'auto' : 'empty'
     return {
       cell,
       mark,
