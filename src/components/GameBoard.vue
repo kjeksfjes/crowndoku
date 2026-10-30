@@ -71,6 +71,15 @@ const hintView = computed(() => {
   return { roles, focus: new Set(h.focus) }
 })
 
+/** Region sheen: steps (Manhattan distance) from the crown for each cell it covers. */
+const sheen = computed(() => {
+  const sh = game.shimmer.value
+  if (!sh) return null
+  const n = size.value
+  const dist = (c: number) => Math.abs(Math.floor(c / n) - Math.floor(sh.origin / n)) + Math.abs((c % n) - (sh.origin % n))
+  return { token: sh.token, cells: new Map(sh.cells.map((c) => [c, dist(c)])) }
+})
+
 const crownOrder = computed(() => {
   // Completion wave runs row by row.
   const order = new Map<number, number>()
@@ -103,6 +112,8 @@ const cells = computed(() => {
       wave: crownOrder.value.get(cell) ?? 0,
       edges: edges.value[cell],
       innerCorners: innerCorners.value[cell],
+      sheenKey: sheen.value?.cells.has(cell) ? sheen.value.token : 0,
+      sheenStep: sheen.value?.cells.get(cell) ?? 0,
     }
   })
 })
@@ -142,8 +153,9 @@ function onPointerDown(e: PointerEvent) {
   if (e.pointerType === 'mouse' && e.button !== 0) return
   // Stops text selection, focus jumps and emulated mouse events.
   e.preventDefault()
-  if (game.status.value !== 'playing') return
-  rect = gridEl.value!.getBoundingClientRect()
+  // A board animating out after a level switch has already lost its element.
+  if (game.status.value !== 'playing' || !gridEl.value) return
+  rect = gridEl.value.getBoundingClientRect()
   if (recognizer.down(local(e))) gridEl.value!.setPointerCapture(e.pointerId)
 }
 
@@ -238,6 +250,8 @@ function onKeydown(e: KeyboardEvent) {
             :wave="item.wave"
             :edges="item.edges"
             :inner-corners="item.innerCorners"
+            :sheen-key="item.sheenKey"
+            :sheen-step="item.sheenStep"
           />
         </div>
       </div>

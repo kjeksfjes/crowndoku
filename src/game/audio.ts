@@ -8,7 +8,7 @@
  * few oscillators with short envelopes; chimes run through a soft echo bus.
  */
 
-export type SoundName = 'cross' | 'drag' | 'erase' | 'dragErase' | 'crown' | 'miss' | 'undo' | 'hint' | 'complete'
+export type SoundName = 'cross' | 'drag' | 'erase' | 'dragErase' | 'crown' | 'miss' | 'undo' | 'hint' | 'complete' | 'rate'
 
 /** Minimum gap between drag ticks, so fast swipes don't turn into a buzz. */
 const DRAG_TICK_MS = 55
@@ -168,7 +168,11 @@ class SoundEngine {
     this.tick(t, root.from * ratio, root.to * ratio, root.gain * SCALE_GAIN * decibels(spread(GAIN_SPREAD_DB)))
   }
 
-  play(name: SoundName) {
+  /**
+   * `step` raises 'crown' (a run of correct crowns) and 'rate' (crowns
+   * revealed on completion) by that many pentatonic notes.
+   */
+  play(name: SoundName, step = 0) {
     if (!this.enabled || !this.ctx || !this.master || this.ctx.state !== 'running') return
     const t = this.ctx.currentTime + 0.005
     switch (name) {
@@ -189,10 +193,18 @@ class SoundEngine {
         this.randomTick(t, name === 'drag' ? { from: 1600, to: 1100, gain: 0.09 } : { from: 1100, to: 780, gain: 0.08 })
         return
       }
-      case 'crown':
-        this.bell(t, 880, 0.2, 0.55)
-        this.bell(t + 0.085, 1318.5, 0.18, 0.75)
+      case 'crown': {
+        const up = semitones(PENTATONIC_ST[Math.min(step, PENTATONIC_ST.length - 1)])
+        this.bell(t, 880 * up, 0.2, 0.55)
+        this.bell(t + 0.085, 1318.5 * up, 0.18, 0.75)
         return
+      }
+      case 'rate': {
+        // C6 E6 G6 for the first, second and third crown.
+        const notes = [1046.5, 1318.5, 1568]
+        this.bell(t, notes[Math.min(step, notes.length - 1)], 0.17, 0.9)
+        return
+      }
       case 'miss':
         this.tone(t, 'triangle', 392, 247, 0.17, 0.2, 1100)
         this.tone(t + 0.02, 'sine', 196, 147, 0.1, 0.22, 700)

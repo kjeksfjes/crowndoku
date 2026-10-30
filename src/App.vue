@@ -8,12 +8,16 @@ import HintCard from './components/HintCard.vue'
 import SettingsSheet from './components/SettingsSheet.vue'
 import CompletionCard from './components/CompletionCard.vue'
 import HowToPlay from './components/HowToPlay.vue'
+import LevelList from './components/LevelList.vue'
 import { useGame } from './game/store'
 import { levelConfig } from './engine/progression'
 
 const game = useGame()
 const { actions, settings } = game
 const settingsOpen = ref(false)
+const levelsOpen = ref(false)
+/** What the current board is: the progression, a replay, or a dev sandbox puzzle. */
+const mode = computed(() => (game.sandbox.value ? 'custom' : game.replay.value !== null ? 'replay' : 'progression'))
 const howToOpen = ref(!settings.seenIntro)
 const firstTime = ref(!settings.seenIntro)
 
@@ -34,7 +38,7 @@ function openHowTo() {
 }
 
 function onKeydown(e: KeyboardEvent) {
-  if (settingsOpen.value || howToOpen.value) return
+  if (settingsOpen.value || howToOpen.value || levelsOpen.value) return
   const target = e.target as HTMLElement
   if (target.closest('input, textarea, select, dialog')) return
   const mod = e.ctrlKey || e.metaKey
@@ -58,11 +62,13 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKeydown))
   <div class="app" :class="`status-${status}`">
     <TopBar
       class="app-top"
-      :eyebrow="game.sandbox.value ? 'Custom' : 'Level'"
+      :eyebrow="mode === 'custom' ? 'Custom' : mode === 'replay' ? 'Replay' : 'Level'"
       :title="game.sandbox.value ? `${game.sandbox.value.size}×${game.sandbox.value.size}` : String(game.level.value)"
       :difficulty="puzzle?.difficulty ?? null"
       :crowns="game.crownCount.value"
       :size="puzzle?.size ?? null"
+      :rating="game.rating.value"
+      @levels="levelsOpen = true"
     />
 
     <main class="stage">
@@ -103,12 +109,13 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKeydown))
     @reset="actions.resetLevel()"
     @how-to="openHowTo"
   />
+  <LevelList :open="levelsOpen" @close="levelsOpen = false" />
   <HowToPlay :open="howToOpen" :first-time="firstTime" @close="closeHowTo" />
   <CompletionCard
     v-if="status === 'complete' && game.lastCompletion.value"
     :record="game.lastCompletion.value"
     :next="levelConfig(game.progressLevel.value)"
-    :custom="!!game.sandbox.value"
+    :mode="mode"
     @next="actions.nextLevel()"
   />
   <div class="sr-only" aria-live="polite" aria-atomic="true" data-testid="announcer">{{ game.announcement.value }}</div>

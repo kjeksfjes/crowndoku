@@ -19,6 +19,8 @@ import { armSwitchTap, hapticsSupported, switchHapticsSupported, vibrate } from 
 import { loadCustom, loadLevel, prefetchLevel } from '../worker/client'
 import type { GenerateResult } from '../engine/generator'
 import type { CustomPuzzle } from './levels'
+import { ratingFor } from './rating'
+import { regionCells } from '../engine/rules'
 
 /**
  * App-wide game store: wraps a GameSession with Vue reactivity and adds the
@@ -50,7 +52,16 @@ const generation = shallowRef<Pick<GenerateResult, 'attempts' | 'fallback'> | nu
  * is held in `sandboxStash` until the player returns.
  */
 const sandbox = shallowRef<CustomPuzzle | null>(null)
+/** Replaying an already reached level for a better rating. Same stash rules as the sandbox. */
+const replay = ref<number | null>(null)
 let sandboxStash: ActiveSave | null = null
+const awayFromProgression = () => sandbox.value !== null || replay.value !== null
+/** Correct crowns in a row; each one chimes a step higher, a slip resets it. */
+let crownStreak = 0
+/** Sheen across a region whose crown was just placed. */
+const shimmer = shallowRef<{ origin: number; cells: number[]; token: number } | null>(null)
+let shimmerToken = 0
+const SHIMMER_MS = 1400
 /** Bumps on every board change; used to count a hint once per board state. */
 let boardVersion = 0
 let hintCountedAt = -1
@@ -86,7 +97,7 @@ let pendingRestore: ActiveSave | null =
     : null
 
 function activeSave(): ActiveSave | null {
-  if (sandbox.value) return sandboxStash
+  if (awayFromProgression()) return sandboxStash
   if (status.value === 'loading' || status.value === 'error') return pendingRestore
   const s = session.value
   if (!s || status.value !== 'playing') return null
@@ -132,8 +143,22 @@ watch(
 )
 
 // ---- feedback helpers ----
-function play(name: SoundName) {
-  sound.play(name)
+function play(name: SoundName, step = 0) {
+  sound.play(name, step)
+}
+
+function startShimmer(s: GameSession, crown: number) {
+  const token = ++shimmerToken
+  shimmer.value = { origin: crown, cells: regionCells(s.puzzle)[s.puzzle.regions[crown]], token }
+  setTimeout(() => {
+    if (shimmer.value?.token === token) shimmer.value = null
+  }, SHIMMER_MS)
+}
+
+/** Fresh board: reset per-level feedback state. */
+function resetLevelFeedback() {
+  crownStreak = 0
+  shimmer.value = null
 }
 
 /** iPhone experimental haptics also tap for crosses; Android vibration stays for crowns and mistakes. */
@@ -179,7 +204,9 @@ const crownStatus = (s: GameSession) => `${s.crownCount()} of ${s.size} crowns.`
 async function startLevel(n: number, restore: ActiveSave | null = null) {
   const token = ++loadToken
   sandbox.value = null
+  replay.value = null
   pendingRestore = restore
+  resetLevelFeedback()
   status.value = 'loading'
   loadError.value = null
   hint.value = null
@@ -212,10 +239,49 @@ async function startLevel(n: number, restore: ActiveSave | null = null) {
   }
 }
 
+/** Leaving the progression: keep its active game to come back to. */
+function stashProgression() {
+  if (!awayFromProgression()) sandboxStash = activeSave() ?? pendingRestore
+}
+
+async function startReplay(n: number) {
+  stashProgression()
+  const token = ++loadToken
+  sandbox.value = null
+  replay.value = n
+  status.value = 'loading'
+  loadError.value = null
+  hint.value = null
+  errorFlash.clear()
+  resetLevelFeedback()
+  pauseClock()
+  try {
+    const result = await loadLevel(n)
+    if (token !== loadToken) return
+    generation.value = result
+    session.value = new GameSession(result.puzzle, { autoEliminate: settings.autoEliminate, wrap: (x) => reactive(x) as typeof x })
+    level.value = n
+    boardVersion++
+    elapsedBase = 0
+    segmentStart = null
+    status.value = 'playing'
+    resumeClock()
+    persist()
+    announce(`Replaying level ${n}.`)
+  } catch (e) {
+    if (token !== loadToken) return
+    console.error(e)
+    status.value = 'error'
+    loadError.value = e instanceof Error ? e.message : String(e)
+  }
+}
+
 async function startCustom(custom: CustomPuzzle) {
-  if (!sandbox.value) sandboxStash = activeSave() ?? pendingRestore
+  stashProgression()
   const token = ++loadToken
   sandbox.value = custom
+  replay.value = null
+  resetLevelFeedback()
   status.value = 'loading'
   loadError.value = null
   hint.value = null
@@ -258,15 +324,25 @@ function complete(s: GameSession) {
     hints: s.state.hintsUsed,
   }
   lastCompletion.value = record
-  progress.completed = [...progress.completed.filter((c) => c.level !== record.level), record]
-  progress.level = level.value + 1
+  // Keep the best attempt per level: more crowns, or as many crowns but faster.
+  const previous = progress.completed.find((c) => c.level === record.level)
+  if (!previous || isBetter(record, previous)) {
+    progress.completed = [...progress.completed.filter((c) => c.level !== record.level), record]
+  }
+  if (replay.value === null) progress.level = level.value + 1
   status.value = 'complete'
   hint.value = null
   persist()
   setTimeout(() => play('complete'), 260)
   haptic([18, 70, 28])
-  announce(`Level ${level.value} complete!`)
-  prefetchLevel(level.value + 1)
+  announce(`Level ${level.value} complete! ${ratingFor(record.mistakes, record.hints)} of 3 crowns.`)
+  prefetchLevel(progress.level)
+}
+
+function isBetter(a: CompletedLevel, b: CompletedLevel) {
+  const ra = ratingFor(a.mistakes, a.hints)
+  const rb = ratingFor(b.mistakes, b.hints)
+  return ra > rb || (ra === rb && a.timeMs < b.timeMs)
 }
 
 // ---- player actions ----
@@ -276,7 +352,8 @@ function playable(): GameSession | null {
 
 function crownFeedback(s: GameSession, cell: number, result: ReturnType<GameSession['toggleCrown']>) {
   if (result === 'placed') {
-    play('crown')
+    play('crown', crownStreak++)
+    startShimmer(s, cell)
     haptic(12)
     announce(`Crown placed. ${crownStatus(s)}`)
     changed()
@@ -290,6 +367,7 @@ function crownFeedback(s: GameSession, cell: number, result: ReturnType<GameSess
     play('miss')
     announce('A crown already rules that cell out.')
   } else if (result === 'miss') {
+    crownStreak = 0
     flashError(cell)
     play('miss')
     haptic([16, 40, 16])
@@ -369,6 +447,7 @@ export const actions = {
     if (hintCountedAt !== boardVersion) {
       hintCountedAt = boardVersion
       s.recordHintUsed()
+      crownStreak = 0
       persist()
     }
     hint.value = h
@@ -382,6 +461,7 @@ export const actions = {
     if (!s || !h || !s.applyHint(h)) return
     const placed = h.kind !== 'mistake' && h.place !== undefined
     play(placed ? 'crown' : 'cross')
+    if (placed) startShimmer(s, h.place!)
     announce(placed ? `Crown placed. ${crownStatus(s)}` : 'Cells crossed out.')
     changed()
     if (s.state.complete) complete(s)
@@ -391,13 +471,21 @@ export const actions = {
     hint.value = null
   },
 
+  /** Continue the progression; from a replay or the sandbox, back to the stashed game. */
   nextLevel() {
-    void startLevel(progress.level, sandbox.value ? sandboxStash : null)
+    void startLevel(progress.level, awayFromProgression() ? sandboxStash : null)
   },
 
   retryLoad() {
     if (sandbox.value) void startCustom(sandbox.value)
+    else if (replay.value !== null) void startReplay(replay.value)
     else void startLevel(progress.level, pendingRestore)
+  },
+
+  /** Replay a reached level for a better rating; progression stays where it is. */
+  replayLevel(n: number) {
+    if (n >= progress.level) return actions.nextLevel()
+    void startReplay(n)
   },
 
   /** Dev: play a puzzle outside the progression. */
@@ -416,6 +504,7 @@ export const actions = {
     if (!s) return
     s.reset()
     errorFlash.clear()
+    resetLevelFeedback()
     elapsedBase = 0
     segmentStart = null
     resumeClock()
@@ -438,6 +527,12 @@ const autoCross = computed(() => {
 })
 const crownCount = computed(() => session.value?.state.marks.filter((m) => m === CROWN).length ?? 0)
 const canUndo = computed(() => status.value === 'playing' && (session.value?.state.history.length ?? 0) > 0)
+/** Crowns still at stake on the current board. */
+const rating = computed(() => {
+  const s = session.value
+  return s && status.value !== 'loading' && status.value !== 'error' ? ratingFor(s.state.mistakes, s.state.hintsUsed) : null
+})
+const completedByLevel = computed(() => new Map(progress.completed.map((c) => [c.level, c])))
 
 export function useGame() {
   return {
@@ -456,6 +551,10 @@ export function useGame() {
     canUndo,
     generation,
     sandbox,
+    replay,
+    rating,
+    shimmer,
+    completedByLevel,
     progressLevel: computed(() => progress.level),
     solvedCount: computed(() => progress.completed.length),
     config: computed(() => levelConfig(level.value)),

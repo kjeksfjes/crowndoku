@@ -33,7 +33,9 @@ Playwright uses the system Google Chrome (`channel: 'chrome'`) and starts its ow
 
 Regions are told apart by color on an even grid. For players who find the colors hard to tell apart, **Settings → Accessibility → Region spacing** groups each region's tiles, with wider gaps at region borders, so regions read as shapes without relying on color.
 
-A crown is checked against the solution the instant it is placed. A wrong crown never stays on the board: it flashes as a red ✕ and settles into a normal cross. *Auto-cross* (on by default) shows every cell a correct crown rules out.
+A crown is checked against the solution the instant it is placed. A wrong crown never stays on the board: it flashes red and leaves a permanent **miss**, a muted red ✕ that no tap, drag, undo or restart removes. *Auto-cross* (on by default) shows every cell a correct crown rules out.
+
+**Crowns per level.** Every mistake and every hint is a slip. A solve earns 3 crowns with no slips, 2 with one or two, and 1 otherwise. The crowns still at stake show next to the level number, and the completion card reveals the result crown by crown. Tap the level number to see every reached level with its crowns and replay any of them; a replay keeps your best result and never moves you back in the progression. Correct crowns in a row chime a step higher each time, and a sheen sweeps across the region of each crown you place.
 
 ## Architecture
 
@@ -62,7 +64,7 @@ src/
 
 The layers depend one way: `engine` knows nothing about the game, `game/session` knows nothing about Vue, and only `store.ts` and the components touch Vue.
 
-**State model.** The session stores only player intent: a mark per cell (empty, cross, crown) and a transaction history. Automatic crosses are *derived* from the crowns whenever the setting is on, so undoing a crown, toggling the setting or reloading can never leave stale auto-crosses behind. Every user action is one transaction (`tap`, `drag`, `crown`, `uncrown`, `miss`, `hint`); undo reverts exactly one.
+**State model.** The session stores only player intent: a mark per cell (empty, cross, crown, miss) and a transaction history. Misses live outside the history, so undo can never touch them. Automatic crosses are *derived* from the crowns whenever the setting is on, so undoing a crown, toggling the setting or reloading can never leave stale auto-crosses behind. Every user action is one transaction (`tap`, `drag`, `crown`, `uncrown`, `hint`); undo reverts exactly one.
 
 **Gestures.** A tap acts on pointer-down, so crosses appear with no delay. A second press on the same cell within 320 ms is a double tap: the session rolls back the provisional cross from the first press and toggles the crown, so a double tap never leaves an ✕ behind. Crossing into another cell (past an 8 px slop) turns the press into a drag; fast swipes are sampled along the segment so no cell is skipped, and the start cell's tap is folded into the drag's transaction. Pointer capture keeps a drag alive outside the board, and cancellation commits what was drawn. Hit-testing is arithmetic on the grid's bounding box, not `elementFromPoint`.
 

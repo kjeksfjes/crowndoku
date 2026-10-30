@@ -196,3 +196,46 @@ test.describe('dev tools', () => {
     await expect(crossIn(page, L1.wrongCell)).toHaveCount(1)
   })
 })
+
+test.describe('rating and replay', () => {
+  const solveLevel1 = async (page: import('@playwright/test').Page) => {
+    // Let a level switch finish animating before playing.
+    await expect(page.locator('.board')).toHaveCount(1)
+    await page.waitForTimeout(500)
+    for (const c of L1.solutionCells) {
+      await doubleTap(page, c)
+      await page.waitForTimeout(350)
+    }
+  }
+
+  test('the rating at stake drops with a mistake and is revealed on completion', async ({ page }) => {
+    await openGame(page)
+    await expect(page.getByTestId('rating')).toHaveAttribute('aria-label', '3 of 3 crowns at stake')
+    await doubleTap(page, L1.wrongCell)
+    await expect(page.getByTestId('rating')).toHaveAttribute('aria-label', '2 of 3 crowns at stake')
+    await page.waitForTimeout(400)
+    await solveLevel1(page)
+    await expect(page.getByTestId('earned-rating')).toHaveAttribute('aria-label', '2 of 3 crowns')
+  })
+
+  test('a solved level can be replayed for more crowns without moving progression', async ({ page }) => {
+    await openGame(page)
+    await doubleTap(page, L1.wrongCell)
+    await page.waitForTimeout(400)
+    await solveLevel1(page)
+    await page.getByTestId('next-level').click()
+    await expect(page.getByTestId('level')).toHaveText('2')
+
+    await page.getByRole('button', { name: /^Levels/ }).click()
+    await page.getByRole('button', { name: /Level 1, 2 of 3 crowns/ }).click()
+    await expect(page.getByTestId('level')).toHaveText('1')
+    await expect(page.getByText('Replay', { exact: true })).toBeVisible()
+    await solveLevel1(page)
+    await expect(page.getByTestId('earned-rating')).toHaveAttribute('aria-label', '3 of 3 crowns')
+    await page.getByRole('button', { name: 'Back to level 2' }).click()
+    await expect(page.getByTestId('level')).toHaveText('2')
+
+    await page.getByRole('button', { name: /^Levels/ }).click()
+    await expect(page.getByRole('button', { name: /Level 1, 3 of 3 crowns/ })).toBeVisible()
+  })
+})

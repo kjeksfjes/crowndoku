@@ -23,6 +23,10 @@ const props = defineProps<{
   edges: number
   /** Corners where the region turns inward: 1 top-left, 2 top-right, 4 bottom-right, 8 bottom-left. */
   innerCorners: number
+  /** Non-zero while a region sheen passes; changes per sheen. */
+  sheenKey: number
+  /** Steps from the crown, so the sheen travels outward. */
+  sheenStep: number
 }>()
 
 /**
@@ -55,7 +59,9 @@ const tileStyle = computed(() => {
     :class="[`focus-${focus}`, { 'has-crown': mark === 'crown' }]"
     :style="{ '--cell-color': color, '--i': wave }"
   >
-    <span class="tile" :style="tileStyle" aria-hidden="true" />
+    <span class="tile" :style="tileStyle" aria-hidden="true">
+      <span v-if="sheenKey" :key="sheenKey" class="sheen" :style="{ '--step': sheenStep }" />
+    </span>
     <Transition name="mark">
       <svg
         v-if="mark === 'cross' || mark === 'auto' || mark === 'miss'"
@@ -95,6 +101,7 @@ const tileStyle = computed(() => {
 }
 .tile {
   position: absolute;
+  overflow: hidden;
   background: var(--cell-color);
   box-shadow:
     inset 0 1px 0 rgba(255, 255, 255, 0.45),
@@ -102,6 +109,29 @@ const tileStyle = computed(() => {
 }
 .cell:focus-visible {
   z-index: 2;
+}
+
+/* Soft light sweeping across a region when its crown is placed. */
+.sheen {
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(115deg, transparent 20%, rgba(255, 252, 240, 0.85) 50%, transparent 80%);
+  background-size: 250% 100%;
+  opacity: 0;
+  animation: sheen 0.7s ease-out calc(var(--step) * 55ms) both;
+}
+@keyframes sheen {
+  0% {
+    opacity: 0;
+    background-position: 100% 0;
+  }
+  35% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 0;
+    background-position: 0 0;
+  }
 }
 .cell:focus-visible .tile {
   outline: 3px solid var(--focus);

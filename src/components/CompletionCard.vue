@@ -3,9 +3,14 @@ import { computed, onMounted, ref } from 'vue'
 import CrownIcon from './CrownIcon.vue'
 import type { CompletedLevel } from '../game/persistence'
 import type { LevelConfig } from '../engine/progression'
+import { ratingFor } from '../game/rating'
+import { sound } from '../game/audio'
 
-/** `custom`: a dev sandbox puzzle; the button returns to the player's level. */
-const props = defineProps<{ record: CompletedLevel; next: LevelConfig; custom: boolean }>()
+/**
+ * `mode`: a progression level moves on to the next one; a replay or a dev
+ * sandbox puzzle returns to the player's level (`next`).
+ */
+const props = defineProps<{ record: CompletedLevel; next: LevelConfig; mode: 'progression' | 'replay' | 'custom' }>()
 defineEmits<{ next: [] }>()
 const button = ref<HTMLButtonElement | null>(null)
 /** Inert until the entrance finishes, so the tap that completed the board can't click "Next level". */
@@ -15,29 +20,42 @@ const time = computed(() => {
   const s = Math.round(props.record.timeMs / 1000)
   return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`
 })
-const flawless = computed(() => props.record.mistakes === 0 && props.record.hints === 0)
+const rating = computed(() => ratingFor(props.record.mistakes, props.record.hints))
+const TAGLINES = {
+  3: 'Flawless. Not a single slip.',
+  2: 'Nicely done. One more crown for a clean solve.',
+  1: 'Solved! Fewer slips earn more crowns.',
+}
 const ENTRANCE_MS = 1100
+/** Earned crowns pop in one by one after the card lands, each with a chime. */
+const REVEAL_START_MS = 1250
+const REVEAL_STEP_MS = 320
 const LABELS = { intro: 'Intro', easy: 'Easy', medium: 'Medium', hard: 'Hard', expert: 'Expert' }
 
 // Focus after the entrance animation so screen readers land on the action.
-onMounted(() =>
+onMounted(() => {
   setTimeout(() => {
     ready.value = true
     button.value?.focus({ preventScroll: true })
-  }, ENTRANCE_MS),
-)
+  }, ENTRANCE_MS)
+  for (let i = 0; i < rating.value; i++) setTimeout(() => sound.play('rate', i), REVEAL_START_MS + i * REVEAL_STEP_MS)
+})
 </script>
 
 <template>
   <div class="overlay" :class="{ ready }" role="dialog" aria-modal="true" aria-labelledby="complete-title">
     <div class="card">
-      <div class="crowns" aria-hidden="true">
-        <CrownIcon class="c c1" />
-        <CrownIcon class="c c2" />
-        <CrownIcon class="c c3" />
+      <div class="crowns" role="img" data-testid="earned-rating" :aria-label="`${rating} of 3 crowns`">
+        <CrownIcon
+          v-for="i in 3"
+          :key="i"
+          class="c"
+          :class="[`c${i}`, i <= rating ? 'earned' : 'unearned']"
+          :style="{ '--delay': `${REVEAL_START_MS + (i - 1) * REVEAL_STEP_MS}ms` }"
+        />
       </div>
-      <h2 id="complete-title">{{ custom ? 'Puzzle complete' : `Level ${record.level} complete` }}</h2>
-      <p class="tagline">{{ flawless ? 'Flawless. Not a single slip.' : 'Every crown in its place.' }}</p>
+      <h2 id="complete-title">{{ mode === 'custom' ? 'Puzzle complete' : `Level ${record.level} complete` }}</h2>
+      <p class="tagline">{{ TAGLINES[rating] }}</p>
       <dl class="stats">
         <div>
           <dt>Time</dt>
@@ -53,7 +71,7 @@ onMounted(() =>
         </div>
       </dl>
       <button ref="button" type="button" class="btn btn-gold next" data-testid="next-level" @click="$emit('next')">
-        {{ custom ? `Back to level ${next.level}` : 'Next level' }}
+        {{ mode === 'progression' ? 'Next level' : `Back to level ${next.level}` }}
       </button>
       <p class="upnext">Level {{ next.level }} · {{ next.size }}×{{ next.size }} · {{ LABELS[next.difficulty] }}</p>
     </div>
@@ -101,17 +119,24 @@ onMounted(() =>
 .c1 {
   transform: translateX(-120%) rotate(-14deg) scale(0.72);
   top: 14px;
-  animation: bob 2.4s ease-in-out 1.4s infinite;
 }
 .c2 {
   transform: translateX(-50%);
   top: 0;
-  animation: bob 2.4s ease-in-out 1.2s infinite;
 }
 .c3 {
   transform: translateX(20%) rotate(14deg) scale(0.72);
   top: 14px;
-  animation: bob 2.4s ease-in-out 1.6s infinite;
+}
+/* Earned crowns pop in (individual scale/translate compose with the transform above). */
+.c.earned {
+  animation:
+    earn 0.55s var(--ease-spring) var(--delay) both,
+    bob 2.4s ease-in-out calc(var(--delay) + 0.6s) infinite;
+}
+.c.unearned {
+  filter: grayscale(1);
+  opacity: 0.22;
 }
 h2 {
   margin: 0;
@@ -165,6 +190,21 @@ dd {
   from {
     transform: translateY(30px) scale(0.94);
     opacity: 0;
+  }
+}
+@keyframes earn {
+  from {
+    scale: 0.3;
+    opacity: 0.2;
+    filter: grayscale(1);
+  }
+  60% {
+    scale: 1.18;
+    opacity: 1;
+    filter: grayscale(0) drop-shadow(0 0 10px rgba(255, 214, 120, 0.9));
+  }
+  to {
+    scale: 1;
   }
 }
 @keyframes bob {

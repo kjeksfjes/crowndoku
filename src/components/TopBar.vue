@@ -3,7 +3,16 @@ import { computed } from 'vue'
 import CrownIcon from './CrownIcon.vue'
 import { DIFFICULTIES, type Difficulty } from '../engine/types'
 
-const props = defineProps<{ eyebrow: string; title: string; difficulty: Difficulty | null; crowns: number; size: number | null }>()
+const props = defineProps<{
+  eyebrow: string
+  title: string
+  difficulty: Difficulty | null
+  crowns: number
+  size: number | null
+  /** Crowns still at stake for this level (null while loading). */
+  rating: number | null
+}>()
+defineEmits<{ levels: [] }>()
 
 const LABELS: Record<Difficulty, string> = {
   intro: 'Intro',
@@ -17,10 +26,21 @@ const rank = computed(() => (props.difficulty ? DIFFICULTIES.indexOf(props.diffi
 
 <template>
   <header class="topbar">
-    <div class="level">
+    <button type="button" class="level" :aria-label="`Levels. ${eyebrow} ${title}`" @click="$emit('levels')">
       <span class="eyebrow">{{ eyebrow }}</span>
-      <span class="level-num" data-testid="level">{{ title }}</span>
-    </div>
+      <span class="level-row">
+        <span class="level-num" data-testid="level">{{ title }}</span>
+        <span
+          v-if="rating !== null"
+          class="rating"
+          role="img"
+          data-testid="rating"
+          :aria-label="`${rating} of 3 crowns at stake`"
+        >
+          <CrownIcon v-for="i in 3" :key="i" class="mini" :class="{ lost: i > rating }" />
+        </span>
+      </span>
+    </button>
     <div v-if="difficulty" class="difficulty" :aria-label="`Difficulty: ${LABELS[difficulty]}`">
       <span class="dots" aria-hidden="true">
         <span v-for="i in 5" :key="i" class="dot" :class="{ on: i <= rank }" />
@@ -44,9 +64,41 @@ const rank = computed(() => (props.difficulty ? DIFFICULTIES.indexOf(props.diffi
   margin-inline: auto;
 }
 .level {
+  appearance: none;
+  border: 0;
+  background: none;
+  padding: 4px 6px;
+  margin: -4px -6px;
+  border-radius: 12px;
+  text-align: left;
+  cursor: pointer;
   display: flex;
   flex-direction: column;
   line-height: 1;
+  justify-self: start;
+}
+.level-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.rating {
+  display: flex;
+  gap: 1px;
+  margin-top: 4px;
+}
+.mini {
+  width: 17px;
+  height: 17px;
+  transition:
+    filter 0.4s ease,
+    opacity 0.4s ease,
+    transform 0.4s var(--ease-spring);
+}
+.mini.lost {
+  filter: grayscale(1);
+  opacity: 0.28;
+  transform: scale(0.82) translateY(2px);
 }
 .eyebrow {
   font-size: 0.7rem;
