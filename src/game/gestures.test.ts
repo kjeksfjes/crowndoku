@@ -114,3 +114,54 @@ describe('GestureRecognizer', () => {
     expect(log).toEqual(['tap 0'])
   })
 })
+
+describe('GestureRecognizer with actOnRelease', () => {
+  function setupRelease() {
+    const log: string[] = []
+    const g = new GestureRecognizer(
+      {
+        tap: (c) => log.push(`tap ${c}`),
+        doubleTap: (c) => log.push(`double ${c}`),
+        dragStart: (c) => log.push(`start ${c}`),
+        dragEnter: (c) => log.push(`enter ${c}`),
+        dragEnd: () => log.push('end'),
+      },
+      cellAt,
+      { doubleTapMs: 300, actOnRelease: true },
+    )
+    return { g, log }
+  }
+
+  it('fires a tap on release, not on press', () => {
+    const { g, log } = setupRelease()
+    g.down({ pointerId: 1, ...centre(7), time: 0 })
+    expect(log).toEqual([])
+    g.up({ pointerId: 1 })
+    expect(log).toEqual(['tap 7'])
+  })
+
+  it('fires the double tap on the second release, timed press to press', () => {
+    const { g, log } = setupRelease()
+    g.down({ pointerId: 1, ...centre(7), time: 0 })
+    g.up({ pointerId: 1 })
+    g.down({ pointerId: 1, ...centre(7), time: 280 })
+    expect(log).toEqual(['tap 7'])
+    g.up({ pointerId: 1 })
+    expect(log).toEqual(['tap 7', 'double 7'])
+  })
+
+  it('marks the start cell as soon as a press becomes a drag', () => {
+    const { g, log } = setupRelease()
+    g.down({ pointerId: 1, ...centre(0), time: 0 })
+    g.move({ pointerId: 1, ...centre(2), time: 16 })
+    g.up({ pointerId: 1 })
+    expect(log).toEqual(['tap 0', 'start 0', 'enter 1', 'enter 2', 'end'])
+  })
+
+  it('drops the unfired tap when the gesture is cancelled', () => {
+    const { g, log } = setupRelease()
+    g.down({ pointerId: 1, ...centre(7), time: 0 })
+    g.cancel({ pointerId: 1 })
+    expect(log).toEqual([])
+  })
+})

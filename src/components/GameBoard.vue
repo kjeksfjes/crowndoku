@@ -113,6 +113,9 @@ const recognizer = new GestureRecognizer(
   cellAt,
 )
 
+// The switch haptic plays on lift, so with it on, taps act on lift too.
+watch(useSwitchHaptics, (on) => (recognizer.options.actOnRelease = on), { immediate: true })
+
 function local(e: PointerEvent) {
   return { pointerId: e.pointerId, x: e.clientX - rect!.left, y: e.clientY - rect!.top, time: e.timeStamp }
 }

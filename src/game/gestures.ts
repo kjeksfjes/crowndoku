@@ -1,7 +1,10 @@
 /**
  * Board gesture recognizer: tap, double tap and drag from raw pointer input.
  *
- * - A tap fires on pointer-down, so a cross appears with no delay.
+ * - A tap fires on pointer-down, so a cross appears with no delay. With
+ *   `actOnRelease`, taps and double taps fire on pointer-up instead (iOS
+ *   convention, and needed to line up with iPhone switch haptics); a press
+ *   that turns into a drag fires its tap as the drag starts.
  * - A second down on the same cell within `doubleTapMs` fires `doubleTap`;
  *   the consumer rolls back the provisional cross from the first tap.
  * - Moving into another cell (past a small slop distance) turns the gesture
@@ -28,12 +31,15 @@ export interface GestureOptions {
   dragSlopPx: number
   /** A second tap this close (px) to the first counts as the same cell. */
   doubleTapRadiusPx: number
+  /** Fire taps and double taps on release instead of press. */
+  actOnRelease: boolean
 }
 
 export const DEFAULT_GESTURE_OPTIONS: GestureOptions = {
   doubleTapMs: 320,
   dragSlopPx: 8,
   doubleTapRadiusPx: 8,
+  actOnRelease: false,
 }
 
 export interface PointerSample {
@@ -54,6 +60,8 @@ interface Active {
   dragging: boolean
   /** Second press of a double tap: it may not start a drag. */
   secondTap: boolean
+  /** With actOnRelease: the press's tap/double tap, not yet fired. */
+  pending: 'tap' | 'double' | null
 }
 
 export class GestureRecognizer {
@@ -93,15 +101,18 @@ export class GestureRecognizer {
       lastY: p.y,
       dragging: false,
       secondTap: isDouble,
+      pending: null,
     }
-    if (isDouble) {
-      this.lastTap = null
-      this.handlers.doubleTap(cell)
-    } else {
-      this.lastTap = { cell, x: p.x, y: p.y, time: p.time }
-      this.handlers.tap(cell)
-    }
+    // Double-tap timing always runs press to press, whenever the action fires.
+    this.lastTap = isDouble ? null : { cell, x: p.x, y: p.y, time: p.time }
+    if (this.options.actOnRelease) this.active.pending = isDouble ? 'double' : 'tap'
+    else this.fire(isDouble ? 'double' : 'tap', cell)
     return true
+  }
+
+  private fire(kind: 'tap' | 'double', cell: number) {
+    if (kind === 'double') this.handlers.doubleTap(cell)
+    else this.handlers.tap(cell)
   }
 
   move(p: PointerSample) {
@@ -118,6 +129,9 @@ export class GestureRecognizer {
       if (!a.dragging) {
         a.dragging = true
         this.lastTap = null
+        // A deferred tap still marks the start cell, now that it's a drag.
+        if (a.pending) this.fire(a.pending, a.startCell)
+        a.pending = null
         this.handlers.dragStart(a.startCell)
       }
       a.lastCell = cell
@@ -131,14 +145,19 @@ export class GestureRecognizer {
     const a = this.active
     if (!a || a.pointerId !== p.pointerId) return
     this.active = null
+    if (a.pending) this.fire(a.pending, a.startCell)
     if (a.dragging) this.handlers.dragEnd()
   }
 
-  /** Interrupted gesture: keep what was drawn, forget any pending double tap. */
+  /**
+   * Interrupted gesture: keep what was drawn, forget any pending double tap,
+   * and drop a tap that hadn't fired yet.
+   */
   cancel(p: Pick<PointerSample, 'pointerId'>) {
     const a = this.active
     if (!a || a.pointerId !== p.pointerId) return
     this.lastTap = null
+    a.pending = null
     this.up(p)
   }
 }
