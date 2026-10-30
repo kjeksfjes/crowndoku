@@ -39,6 +39,23 @@ const edges = computed(() => {
   })
 })
 
+/**
+ * Corners of each cell where its region turns inward (1 top-left, 2 top-right,
+ * 4 bottom-right, 8 bottom-left): both sides at that corner stay in the
+ * region, but the diagonal cell doesn't. Only relevant with region spacing.
+ */
+const innerCorners = computed(() => {
+  const { size: n, regions } = puzzle.value
+  if (!settings.regionSpacing) return regions.map(() => 0)
+  return regions.map((id, cell) => {
+    const r = Math.floor(cell / n)
+    const c = cell % n
+    const same = (rr: number, cc: number) => rr >= 0 && rr < n && cc >= 0 && cc < n && regions[rr * n + cc] === id
+    const inner = (dr: number, dc: number) => same(r + dr, c) && same(r, c + dc) && !same(r + dr, c + dc)
+    return (inner(-1, -1) ? 1 : 0) | (inner(-1, 1) ? 2 : 0) | (inner(1, 1) ? 4 : 0) | (inner(1, -1) ? 8 : 0)
+  })
+})
+
 const hintView = computed(() => {
   const h = game.hint.value
   if (!h) return null
@@ -85,6 +102,7 @@ const cells = computed(() => {
       label: cellLabel(cell, mark),
       wave: crownOrder.value.get(cell) ?? 0,
       edges: edges.value[cell],
+      innerCorners: innerCorners.value[cell],
     }
   })
 })
@@ -219,6 +237,7 @@ function onKeydown(e: KeyboardEvent) {
             :label="item.label"
             :wave="item.wave"
             :edges="item.edges"
+            :inner-corners="item.innerCorners"
           />
         </div>
       </div>
@@ -237,6 +256,7 @@ function onKeydown(e: KeyboardEvent) {
   --seam-gap: clamp(0.5px, calc(var(--cell) * 0.012), 1px);
   --border-gap: clamp(1px, calc(var(--cell) * 0.03), 2px);
   --seam-radius: clamp(2px, calc(var(--cell) * 0.06), 4px);
+  --inner-radius: calc(var(--cell-radius) * 0.7);
   --pad: clamp(4px, calc(var(--board-size) * 0.016), 9px);
   --cell-radius: clamp(5px, calc(var(--cell) * 0.18), 11px);
   width: var(--board-size);

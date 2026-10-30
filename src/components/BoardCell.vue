@@ -21,6 +21,8 @@ const props = defineProps<{
   wave: number
   /** Sides on a region border (or the board edge): 1 top, 2 right, 4 bottom, 8 left. */
   edges: number
+  /** Corners where the region turns inward: 1 top-left, 2 top-right, 4 bottom-right, 8 bottom-left. */
+  innerCorners: number
 }>()
 
 /**
@@ -31,10 +33,14 @@ const props = defineProps<{
 const tileStyle = computed(() => {
   const e = props.edges
   const side = (bit: number) => (e & bit ? 'var(--border-gap)' : 'var(--seam-gap)')
-  const corner = (a: number, b: number) => (e & a && e & b ? 'var(--cell-radius)' : 'var(--seam-radius)')
+  // Outer corners get the full rounding. The tile corner at a region's inward
+  // turn would otherwise jut out as a sharp little step, so it gets a softer
+  // rounding of its own.
+  const corner = (a: number, b: number, inner: number) =>
+    e & a && e & b ? 'var(--cell-radius)' : props.innerCorners & inner ? 'var(--inner-radius)' : 'var(--seam-radius)'
   return {
     inset: `${side(1)} ${side(2)} ${side(4)} ${side(8)}`,
-    borderRadius: `${corner(1, 8)} ${corner(1, 2)} ${corner(4, 2)} ${corner(4, 8)}`,
+    borderRadius: `${corner(1, 8, 1)} ${corner(1, 2, 2)} ${corner(4, 2, 4)} ${corner(4, 8, 8)}`,
   }
 })
 </script>
