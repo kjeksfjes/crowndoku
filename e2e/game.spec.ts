@@ -24,14 +24,15 @@ test.describe('gestures', () => {
     await expect(page.getByTestId('crown-count')).toContainText(`1/${L1.n}`)
   })
 
-  test('double tap on a crown removes it', async ({ page }) => {
+  test('a placed crown stays: double tap and undo leave it', async ({ page }) => {
     await openGame(page)
     const target = L1.solutionCells[0]
     await doubleTap(page, target)
     await expect(crownIn(page, target)).toHaveCount(1)
     await page.waitForTimeout(400)
     await doubleTap(page, target)
-    await expect(crownIn(page, target)).toHaveCount(0)
+    await expect(crownIn(page, target)).toHaveCount(1)
+    await expect(page.getByRole('button', { name: 'Undo' })).toBeDisabled()
   })
 
   test('a wrong crown flashes red, then stays as a permanent miss', async ({ page }) => {
@@ -72,16 +73,16 @@ test.describe('gestures', () => {
 })
 
 test.describe('rules and progress', () => {
-  test('auto-elimination crosses ruled-out cells, and undo restores them', async ({ page }) => {
+  test('auto-elimination crosses ruled-out cells, over manual crosses too', async ({ page }) => {
     await openGame(page, { autoEliminate: true })
     const target = L1.solutionCells[0]
     const sameRow = row(0).filter((c) => c !== target)
+    await tap(page, sameRow[0])
+    await expect(crossIn(page, sameRow[0])).toHaveCount(1)
+    await page.waitForTimeout(400)
     await doubleTap(page, target)
     await expect(crownIn(page, target)).toHaveCount(1)
     for (const c of sameRow) await expect(autoCrossIn(page, c)).toHaveCount(1)
-    await page.getByRole('button', { name: 'Undo' }).click()
-    await expect(crownIn(page, target)).toHaveCount(0)
-    for (const c of sameRow) await expect(autoCrossIn(page, c)).toHaveCount(0)
   })
 
   test('completion triggers only once every crown is placed', async ({ page }) => {
@@ -112,8 +113,7 @@ test.describe('rules and progress', () => {
     await expect(crossIn(page, L1.wrongCell)).toHaveCount(1)
     await page.getByRole('button', { name: 'Undo' }).click()
     await expect(crossIn(page, L1.wrongCell)).toHaveCount(0)
-    await page.getByRole('button', { name: 'Undo' }).click()
-    await expect(crownIn(page, crown)).toHaveCount(0)
+    await expect(crownIn(page, crown)).toHaveCount(1)
   })
 
   test('progress to the next level survives a reload', async ({ page }) => {
@@ -149,13 +149,17 @@ test.describe('rules and progress', () => {
     await expect(page.locator('.board.spaced')).toBeVisible()
   })
 
-  test('reset clears the board after confirmation', async ({ page }) => {
-    await openGame(page)
+  test('clearing crosses after confirmation keeps the crowns', async ({ page }) => {
+    await openGame(page, { autoEliminate: false })
+    const crown = L1.solutionCells[0]
+    await doubleTap(page, crown)
+    await page.waitForTimeout(400)
     await tap(page, L1.wrongCell)
     await page.getByRole('button', { name: 'Settings' }).click()
-    await page.getByRole('button', { name: 'Reset' }).click()
+    await page.getByRole('button', { name: 'Clear' }).click()
     await page.getByTestId('confirm-reset').click()
     await expect(crossIn(page, L1.wrongCell)).toHaveCount(0)
+    await expect(crownIn(page, crown)).toHaveCount(1)
   })
 })
 

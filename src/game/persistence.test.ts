@@ -33,8 +33,8 @@ describe('persistence', () => {
     expect(restored.state.marks).toEqual(s.state.marks)
     expect(restored.state.mistakes).toBe(s.state.mistakes)
     while (restored.undo());
-    // Undo clears everything except the permanent miss.
-    expect(restored.state.marks.filter((m) => m !== 0)).toEqual([MISS])
+    // Undo clears the cross; the crown and the miss stay for good.
+    expect(restored.state.marks.filter((m) => m !== 0).sort()).toEqual([CROWN, MISS])
   })
 
   it('rejects a save with a crown outside the solution', () => {
@@ -66,10 +66,11 @@ describe('persistence', () => {
     expect(restored.history).toEqual([])
   })
 
-  it('drops a history that could undo a crown onto a wrong cell', () => {
+  it('drops a history that would let undo change a crown', () => {
     const s = new GameSession(puzzle, { autoEliminate: false })
+    s.toggleCrown(answer[0])
     const save = saveOf(s)
-    save.history = [[5, wrong + 1, wrong, 0, CROWN], [5, wrong + 1, wrong, CROWN, 0]]
+    save.history = [[2, answer[0] + 1, answer[0], 0, CROWN]]
     expect(restoreSession(save, puzzle)!.history).toEqual([])
   })
 

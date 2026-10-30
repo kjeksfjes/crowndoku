@@ -81,17 +81,17 @@ function doReset() {
         <span aria-hidden="true" class="chev">›</span>
       </button>
       <div v-if="!confirmReset" class="row">
-        <span class="row-title">Restart this level</span>
-        <button type="button" class="btn btn-quiet small" @click="confirmReset = true">Reset</button>
+        <span class="row-title">Clear crosses</span>
+        <button type="button" class="btn btn-quiet small" @click="confirmReset = true">Clear</button>
       </div>
-      <div v-else class="row confirm" role="alertdialog" aria-label="Confirm reset">
+      <div v-else class="row confirm" role="alertdialog" aria-label="Confirm clearing crosses">
         <span class="row-text">
-          <span class="row-title">Clear all marks?</span>
-          <span class="row-sub">Your crowns, crosses and undo history for this level will be removed.</span>
+          <span class="row-title">Clear all crosses?</span>
+          <span class="row-sub">Your crosses and undo history for this level will be removed. Crowns and misses stay.</span>
         </span>
         <span class="confirm-actions">
           <button type="button" class="btn btn-quiet small" @click="confirmReset = false">Cancel</button>
-          <button type="button" class="btn btn-danger small" data-testid="confirm-reset" @click="doReset">Reset</button>
+          <button type="button" class="btn btn-danger small" data-testid="confirm-reset" @click="doReset">Clear</button>
         </span>
       </div>
     </div>

@@ -24,9 +24,17 @@ describe('GameSession', () => {
     s.tap(answer[0])
     expect(s.doubleTap(answer[0])).toBe('placed')
     expect(s.state.marks[answer[0]]).toBe(CROWN)
-    expect(s.state.history).toHaveLength(1)
-    s.undo()
-    expect(s.state.marks.every((m) => m === EMPTY)).toBe(true)
+    expect(s.state.history).toEqual([])
+  })
+
+  it('nothing removes a crown: crown attempt, undo or restart', () => {
+    const s = make()
+    s.tap(answer[0])
+    s.toggleCrown(answer[0])
+    expect(s.toggleCrown(answer[0])).toBe('locked')
+    expect(s.undo()).toBeNull() // the earlier cross on the crown cell was forgotten
+    s.reset()
+    expect(s.state.marks[answer[0]]).toBe(CROWN)
   })
 
   it('a wrong double tap on a crossed cell leaves a miss and no history for that cell', () => {
@@ -41,12 +49,11 @@ describe('GameSession', () => {
 
   it('an ignored first tap never rolls back an older transaction', () => {
     const s = make()
-    s.tap(answer[0])
-    s.tap(answer[0]) // cleared – this tap transaction is now on top
     s.toggleCrown(answer[0])
+    s.tap(wrong) // this tap transaction is now on top
     expect(s.tap(answer[0])).toBe('ignored') // tapping a crown does nothing
-    expect(s.doubleTap(answer[0])).toBe('removed')
-    expect(s.state.history.map((t) => t.kind)).toEqual(['tap', 'tap', 'crown', 'uncrown'])
+    expect(s.doubleTap(answer[0])).toBe('locked')
+    expect(s.state.history.map((t) => t.cell)).toEqual([wrong])
   })
 
   it('a crown attempt on an auto-crossed cell is blocked, not a mistake', () => {
@@ -131,19 +138,21 @@ describe('GameSession', () => {
     s.endDrag()
     expect(s.state.marks[answer[0]]).toBe(CROWN)
     expect(auto.every((c) => s.state.marks[c] === EMPTY)).toBe(true)
-    expect(s.state.history).toHaveLength(1)
+    expect(s.state.history).toEqual([])
   })
 
-  it('auto crosses are derived from crowns and vanish on undo or when disabled', () => {
+  it('auto crosses take over manual crosses, which then stay put and leave the undo history', () => {
     const s = make(true)
+    const ruledOut = attackedCells(puzzle, answer[0])[0]
+    s.tap(ruledOut)
     s.toggleCrown(answer[0])
-    const mask = s.autoCrossMask()
-    for (const c of attackedCells(puzzle, answer[0])) expect(mask[c]).toBe(1)
-    s.undo()
-    expect(s.autoCrossMask().every((v) => v === 0)).toBe(true)
-    s.toggleCrown(answer[0])
+    expect(s.autoCrossMask()[ruledOut]).toBe(1)
+    expect(s.tap(ruledOut)).toBe('ignored')
+    expect(s.undo()).toBeNull()
+    // The manual cross is still there underneath, and shows again without auto-elimination.
     s.autoEliminate = false
     expect(s.autoCrossMask().every((v) => v === 0)).toBe(true)
+    expect(s.state.marks[ruledOut]).toBe(CROSS)
   })
 
   it('completes only when every crown is placed, then locks', () => {
@@ -156,11 +165,10 @@ describe('GameSession', () => {
     expect(s.undo()).toBeNull()
   })
 
-  it('applies a hint as one undoable step', () => {
+  it("places a hint's crown for good", () => {
     const s = make()
     s.applyHint({ kind: 'reveal', place: answer[2], focus: [], message: '' })
     expect(s.state.marks[answer[2]]).toBe(CROWN)
-    s.undo()
-    expect(s.state.marks[answer[2]]).toBe(EMPTY)
+    expect(s.undo()).toBeNull()
   })
 })

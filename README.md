@@ -27,13 +27,13 @@ Playwright uses the system Google Chrome (`channel: 'chrome'`) and starts its ow
 | --- | --- |
 | Tap / click | Toggle a cross (✕) on a cell |
 | Drag | Cross out every cell you pass (starting on a ✕ erases instead) |
-| Double-tap / double-click | Place or remove a crown |
+| Double-tap / double-click | Place a crown |
 | Arrow keys, Space/X, Enter/C, Backspace | Keyboard play on the board |
 | Ctrl/⌘+Z or U, H | Undo, hint |
 
 Regions are told apart by color on an even grid. For players who find the colors hard to tell apart, **Settings → Accessibility → Region spacing** groups each region's tiles, with wider gaps at region borders, so regions read as shapes without relying on color.
 
-A crown is checked against the solution the instant it is placed. A wrong crown never stays on the board: it flashes red and leaves a permanent **miss**, a muted red ✕ that no tap, drag, undo or restart removes. *Auto-cross* (on by default) shows every cell a correct crown rules out.
+A crown is checked against the solution the instant it is placed, and either way the result is final. A correct crown stays for good. A wrong crown never stays on the board: it flashes red and leaves a permanent **miss**, a muted red ✕. No tap, drag, undo or restart removes either one. *Auto-cross* (on by default) shows every cell a correct crown rules out, over any cross you put there yourself, and those cells are settled too.
 
 **Crowns per level.** Every mistake and every hint is a slip. A solve earns 3 crowns with no slips, 2 with one or two, and 1 otherwise. The crowns still at stake show next to the level number. Solving a board plays a short win sequence: the marks clear, each region merges into one solid shape and lights up in turn with a rising note, and then the crowns you kept fly from the top bar into the completion card. Any tap or key skips to the end, and reduced motion starts there. Tap the level number to see every reached level with its crowns and replay any of them; a replay keeps your best result and never moves you back in the progression. Correct crowns in a row chime a step higher each time, and a sheen sweeps across the region of each crown you place.
 

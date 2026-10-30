@@ -6,11 +6,14 @@ import type { Hint } from '../engine/hints'
  * Framework-free game state for one puzzle: marks, transactions and undo.
  *
  * Only player intent is stored: manual crosses and crowns. Automatic crosses
- * are derived from the crowns whenever auto-elimination is on, so undoing a
- * crown or toggling the setting can never leave stale auto crosses behind.
+ * are derived from the crowns whenever auto-elimination is on, so toggling
+ * the setting can never leave stale auto crosses behind.
  *
- * A wrong crown attempt becomes a permanent miss: it lives outside the undo
- * history, and nothing – tap, drag, hint, undo or restart – changes it again.
+ * Every crown attempt is settled on the spot. A correct crown and a wrong
+ * one (a miss) both stay for good: they live outside the undo history, and
+ * nothing – tap, drag, hint, undo or restart – changes them again. With
+ * auto-elimination on, the cells a crown rules out are settled too: they
+ * show as auto crosses even over a manual cross, and no longer change.
  */
 
 export const EMPTY = 0
@@ -18,8 +21,8 @@ export const CROSS = 1
 export const CROWN = 2
 export const MISS = 3
 export type Mark = typeof EMPTY | typeof CROSS | typeof CROWN | typeof MISS
-/** Marks that undoable transactions move between (misses never appear in history). */
-export type HistoryMark = typeof EMPTY | typeof CROSS | typeof CROWN
+/** Marks that undoable transactions move between (crowns and misses never appear in history). */
+export type HistoryMark = typeof EMPTY | typeof CROSS
 
 export interface Change {
   cell: number
@@ -27,7 +30,7 @@ export interface Change {
   to: HistoryMark
 }
 
-export type TxKind = 'tap' | 'drag' | 'crown' | 'uncrown' | 'miss' | 'hint'
+export type TxKind = 'tap' | 'drag' | 'hint'
 
 export interface Transaction {
   kind: TxKind
@@ -43,9 +46,9 @@ export interface SessionState {
   complete: boolean
 }
 
-/** 'locked': the cell holds a permanent miss. */
+/** 'locked': the cell holds a miss (tap) or a crown or miss (crown attempt), which stay for good. */
 export type TapResult = 'crossed' | 'cleared' | 'locked' | 'ignored'
-export type CrownResult = 'placed' | 'removed' | 'miss' | 'blocked' | 'locked' | 'ignored'
+export type CrownResult = 'placed' | 'miss' | 'blocked' | 'locked' | 'ignored'
 export type DragMode = 'cross' | 'erase'
 
 /** Oldest transactions are dropped beyond this, to bound memory and storage. */
@@ -115,23 +118,36 @@ export class GameSession {
     return mask
   }
 
-  /** Automatic crosses currently shown: attacked cells without a manual mark. */
+  /** Automatic crosses currently shown: attacked cells, over any manual cross (not over crowns or misses). */
   autoCrossMask(): Uint8Array {
     if (!this.autoEliminate) return new Uint8Array(this.size * this.size)
     const mask = this.attackedMask()
-    this.state.marks.forEach((m, cell) => m !== EMPTY && (mask[cell] = 0))
+    this.state.marks.forEach((m, cell) => (m === CROWN || m === MISS) && (mask[cell] = 0))
     return mask
   }
 
   private isAutoCrossed(cell: number): boolean {
-    return this.autoEliminate && this.state.marks[cell] === EMPTY && this.attackedMask()[cell] === 1
+    const mark = this.state.marks[cell]
+    return this.autoEliminate && (mark === EMPTY || mark === CROSS) && this.attackedMask()[cell] === 1
   }
 
   private set(tx: Transaction, cell: number, to: HistoryMark) {
     const from = this.state.marks[cell]
-    if (from === to || from === MISS) return
+    if (from === to || from === MISS || from === CROWN) return
     tx.changes.push({ cell, from, to })
     this.state.marks[cell] = to
+  }
+
+  /**
+   * Places a correct crown for good. It bypasses the history; earlier history
+   * entries for the crown's cell, and with auto-elimination for the cells it
+   * rules out, are dropped, so undo never changes a settled cell.
+   */
+  private placeCrown(cell: number) {
+    this.state.marks[cell] = CROWN
+    this.forgetCell(cell)
+    if (this.autoEliminate) for (const c of attackedCells(this.puzzle, cell)) this.forgetCell(c)
+    this.state.complete = this.crownCount() === this.size
   }
 
   private push(tx: Transaction) {
@@ -151,7 +167,7 @@ export class GameSession {
     return this.state.complete
   }
 
-  /** Single tap: toggle a manual cross. Crowns and auto crosses are left alone. */
+  /** Single tap: toggle a manual cross. Crowns, misses and auto crosses are left alone. */
   tap(cell: number): TapResult {
     this.provisional = null
     if (this.locked || this.drag) return 'ignored'
@@ -176,29 +192,20 @@ export class GameSession {
     return this.toggleCrown(cell)
   }
 
-  /** Crown toggle without gesture bookkeeping (keyboard, programmatic). */
+  /** Crown attempt without gesture bookkeeping (keyboard, programmatic). */
   toggleCrown(cell: number): CrownResult {
     this.provisional = null
     if (this.locked || this.drag) return 'ignored'
     const mark = this.state.marks[cell]
-    if (mark === MISS) return 'locked'
-    if (mark === CROWN) {
-      const tx: Transaction = { kind: 'uncrown', cell, changes: [] }
-      this.set(tx, cell, EMPTY)
-      this.push(tx)
-      return 'removed'
-    }
+    if (mark === MISS || mark === CROWN) return 'locked'
     // Already shown as ruled out by a crown: not a fresh guess, so no mistake.
     if (this.isAutoCrossed(cell)) return 'blocked'
     if (this.isSolutionCell(cell)) {
-      const tx: Transaction = { kind: 'crown', cell, changes: [] }
-      this.set(tx, cell, CROWN)
-      this.push(tx)
-      this.state.complete = this.crownCount() === this.size
+      this.placeCrown(cell)
       return 'placed'
     }
-    // Wrong guess: a permanent miss. It bypasses the history, and earlier
-    // history entries for this cell are dropped so undo can never touch it.
+    // Wrong guess: a permanent miss. Like a crown, it bypasses the history,
+    // and earlier history entries for this cell are dropped.
     this.state.mistakes++
     this.state.marks[cell] = MISS
     this.forgetCell(cell)
@@ -240,7 +247,7 @@ export class GameSession {
     const mark = this.state.marks[cell]
     const before = drag.tx.changes.length
     if (drag.mode === 'cross' && mark === EMPTY && !this.isAutoCrossed(cell)) this.set(drag.tx, cell, CROSS)
-    if (drag.mode === 'erase' && mark === CROSS) this.set(drag.tx, cell, EMPTY)
+    if (drag.mode === 'erase' && mark === CROSS && !this.isAutoCrossed(cell)) this.set(drag.tx, cell, EMPTY)
     return drag.tx.changes.length > before
   }
 
@@ -275,19 +282,18 @@ export class GameSession {
     return tx
   }
 
-  /** Applies a hint's crosses and/or crown as one undoable step. */
+  /** Applies a hint: its crosses as one undoable step, and its crown (if any) for good. */
   applyHint(hint: Hint): boolean {
     this.provisional = null
     if (this.locked || this.drag || hint.kind === 'mistake') return false
     const tx: Transaction = { kind: 'hint', cell: -1, changes: [] }
     if (hint.kind === 'deduction') for (const c of hint.eliminate) this.set(tx, c, CROSS)
-    const place = hint.place
-    if (place !== undefined) {
-      tx.cell = place
-      this.set(tx, place, CROWN)
-    }
     this.push(tx)
-    this.state.complete = this.crownCount() === this.size
+    const place = hint.place
+    if (place !== undefined && this.state.marks[place] !== CROWN) {
+      this.placeCrown(place)
+      return true
+    }
     return tx.changes.length > 0
   }
 
@@ -295,12 +301,11 @@ export class GameSession {
     this.state.hintsUsed++
   }
 
-  /** Clears crosses, crowns and undo history. Misses and the mistake and hint counts stay. */
+  /** Clears crosses and undo history. Crowns, misses and the mistake and hint counts stay. */
   reset() {
     this.drag = null
     this.provisional = null
-    this.state.marks.forEach((m, cell) => m !== MISS && (this.state.marks[cell] = EMPTY))
+    this.state.marks.forEach((m, cell) => m === CROSS && (this.state.marks[cell] = EMPTY))
     this.state.history.splice(0)
-    this.state.complete = false
   }
 }

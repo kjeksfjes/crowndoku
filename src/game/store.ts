@@ -3,7 +3,7 @@ import { findHint, type Hint } from '../engine/hints'
 import { GENERATOR_VERSION } from '../engine/generator'
 import { levelConfig } from '../engine/progression'
 import type { Puzzle } from '../engine/types'
-import { GameSession, CROWN } from './session'
+import { GameSession, CROWN, MISS } from './session'
 import {
   encodeHistory,
   encodeMarks,
@@ -188,10 +188,14 @@ function flashError(cell: number) {
   }, ERROR_FLASH_MS)
 }
 
-/** A tap on a permanent miss: a nudge, no change. */
-function lockedFeedback(cell: number) {
-  flashError(cell)
-  announce("A miss can't be removed.")
+/** An attempt to change a settled cell: a nudge on a miss, a plain note on a crown. */
+function lockedFeedback(s: GameSession, cell: number) {
+  if (s.state.marks[cell] === MISS) {
+    flashError(cell)
+    announce("A miss can't be removed.")
+  } else {
+    announce('A crown stays once placed.')
+  }
 }
 
 function changed() {
@@ -360,10 +364,6 @@ function crownFeedback(s: GameSession, cell: number, result: ReturnType<GameSess
     announce(`Crown placed. ${crownStatus(s)}`)
     changed()
     if (s.state.complete) complete(s)
-  } else if (result === 'removed') {
-    play('erase')
-    announce(`Crown removed. ${crownStatus(s)}`)
-    changed()
   } else if (result === 'blocked') {
     flashError(cell)
     play('miss')
@@ -376,7 +376,7 @@ function crownFeedback(s: GameSession, cell: number, result: ReturnType<GameSess
     announce('Not a crown there. That miss stays on the board.')
     changed()
   } else if (result === 'locked') {
-    lockedFeedback(cell)
+    lockedFeedback(s, cell)
   }
 }
 
@@ -386,7 +386,7 @@ export const actions = {
     if (!s) return
     const result = s.tap(cell)
     tickedCell = result === 'ignored' || result === 'locked' ? null : cell
-    if (result === 'locked') return lockedFeedback(cell)
+    if (result === 'locked') return lockedFeedback(s, cell)
     if (result === 'ignored') return
     tapHaptic()
     play(result === 'crossed' ? 'cross' : 'erase')
@@ -434,7 +434,7 @@ export const actions = {
     if (!tx) return
     play('undo')
     errorFlash.delete(tx.cell)
-    announce(tx.kind === 'crown' ? 'Crown taken back.' : 'Undone.')
+    announce('Undone.')
     changed()
   },
 

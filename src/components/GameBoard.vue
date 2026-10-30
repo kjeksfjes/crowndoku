@@ -136,7 +136,8 @@ const cells = computed(() => {
   const auto = game.autoCross.value
   const hv = hintView.value
   return marks.map((m, cell) => {
-    const mark: CellMark = m === CROWN ? 'crown' : m === MISS ? 'miss' : m === CROSS ? 'cross' : auto?.[cell] ? 'auto' : 'empty'
+    // A cell a crown rules out shows the auto cross, even over a manual one.
+    const mark: CellMark = m === CROWN ? 'crown' : m === MISS ? 'miss' : auto?.[cell] ? 'auto' : m === CROSS ? 'cross' : 'empty'
     return {
       cell,
       mark,
@@ -295,7 +296,7 @@ function onKeydown(e: KeyboardEvent) {
       </div>
     </component>
     <p id="board-help" class="sr-only">
-      Arrow keys move. Space or X marks a cross. Enter or C places or removes a crown. Backspace clears a cross.
+      Arrow keys move. Space or X marks a cross. Enter or C places a crown. Backspace clears a cross.
     </p>
   </div>
 </template>

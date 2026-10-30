@@ -1,5 +1,5 @@
 import type { Puzzle } from '../engine/types'
-import { CROWN, EMPTY, HISTORY_LIMIT, MISS, type HistoryMark, type Mark, type SessionState, type Transaction, type TxKind } from './session'
+import { CROSS, CROWN, HISTORY_LIMIT, MISS, type HistoryMark, type Mark, type SessionState, type Transaction, type TxKind } from './session'
 
 /**
  * Local persistence. One versioned JSON document in localStorage.
@@ -66,7 +66,8 @@ export interface SaveData {
   active: ActiveSave | null
 }
 
-const TX_KINDS: TxKind[] = ['tap', 'drag', 'crown', 'uncrown', 'miss', 'hint']
+/** Kinds are stored by index, so retired slots stay reserved (null). */
+const TX_KINDS: (TxKind | null)[] = ['tap', 'drag', null, null, null, 'hint']
 
 const isObj = (x: unknown): x is Record<string, unknown> => typeof x === 'object' && x !== null && !Array.isArray(x)
 const isNat = (x: unknown): x is number => Number.isInteger(x) && (x as number) >= 0
@@ -172,17 +173,16 @@ export function restoreSession(active: ActiveSave, puzzle: Puzzle): Partial<Sess
   }
   // A finished board is never saved as an active game.
   if (marks.filter((m) => m === CROWN).length === size) return null
-  const isAnswer = (cell: number) => solution[Math.floor(cell / size)] === cell % size
   return {
     marks,
-    history: decodeHistory(active.history, marks, isAnswer),
+    history: decodeHistory(active.history, marks),
     mistakes: active.mistakes,
     hintsUsed: active.hintsUsed,
   }
 }
 
-/** Decodes history and checks it replays backwards onto an empty board. */
-function decodeHistory(raw: number[][], marks: readonly Mark[], isAnswer: (cell: number) => boolean): Transaction[] {
+/** Decodes history and checks it replays backwards onto a board without crosses. */
+function decodeHistory(raw: number[][], marks: readonly Mark[]): Transaction[] {
   const n = marks.length
   const history: Transaction[] = []
   for (const entry of raw.slice(-HISTORY_LIMIT)) {
@@ -192,15 +192,13 @@ function decodeHistory(raw: number[][], marks: readonly Mark[], isAnswer: (cell:
     const changes = []
     for (let i = 0; i < flat.length; i += 3) {
       const [cell, from, to] = flat.slice(i, i + 3)
-      if (cell >= n || from > CROWN || to > CROWN) return []
-      // Undo/redo must never be able to put a crown on a wrong cell.
-      if ((from === CROWN || to === CROWN) && !isAnswer(cell)) return []
+      // Crowns and misses are settled outside the history; an entry touching one is invalid.
+      if (cell >= n || from > CROSS || to > CROSS) return []
       changes.push({ cell, from: from as HistoryMark, to: to as HistoryMark })
     }
     history.push({ kind, cell: cellPlus1 - 1, changes })
   }
   // Undoing every transaction from the current board must be consistent.
-  // Misses are outside the history, so an entry touching one fails here.
   const board = marks.slice()
   for (let t = history.length - 1; t >= 0; t--) {
     const changes = history[t].changes
@@ -209,7 +207,7 @@ function decodeHistory(raw: number[][], marks: readonly Mark[], isAnswer: (cell:
       board[changes[i].cell] = changes[i].from
     }
   }
-  // An untrimmed history starts from a board holding only misses; a trimmed one may not.
-  if (raw.length < HISTORY_LIMIT && board.some((m) => m !== EMPTY && m !== MISS)) return []
+  // An untrimmed history starts from a board without crosses; a trimmed one may not.
+  if (raw.length < HISTORY_LIMIT && board.includes(CROSS)) return []
   return history
 }
