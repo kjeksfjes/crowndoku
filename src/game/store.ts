@@ -469,9 +469,11 @@ window.addEventListener('pagehide', () => {
   actions.dragEnd()
   persist()
 })
-// Audio may only start from a user gesture; any first touch, click or key will do.
-for (const type of ['pointerdown', 'touchend', 'keydown']) {
+// Audio may only start from an activation-triggering gesture. For touch that
+// is the lift (pointerup/touchend), never the press; a mouse press counts.
+for (const type of ['pointerup', 'touchend', 'keydown']) {
   window.addEventListener(type, () => sound.unlock(), { capture: true, passive: true })
 }
+window.addEventListener('pointerdown', (e) => e.pointerType === 'mouse' && sound.unlock(), { capture: true, passive: true })
 
 void startLevel(saved.level, pendingRestore)

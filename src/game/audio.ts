@@ -1,8 +1,10 @@
 /**
  * Synthesised sound effects (Web Audio API, no audio files).
  *
- * The AudioContext is created lazily and resumed from a user gesture via
- * `unlock()`, which keeps browsers' autoplay policies happy. Every sound is a
+ * The AudioContext is created lazily from a user gesture via `unlock()`,
+ * which keeps browsers' autoplay policies happy. iOS Safari can suspend or
+ * "interrupt" it (app switch, lock screen, calls, route changes) and does not
+ * always let it resume, so the engine rebuilds the context instead. Every sound is a
  * few oscillators with short envelopes; chimes run through a soft echo bus.
  */
 
@@ -59,6 +61,8 @@ class SoundEngine {
   dragStyle: DragSoundStyle = 'random'
   enabled = true
   private volume = 0.7
+  private contextsCreated = 0
+  private lastRebuild = ''
 
   setVolume(v: number) {
     this.volume = v
@@ -70,20 +74,43 @@ class SoundEngine {
     return this.volume * this.volume * 0.9
   }
 
-  /** Call from a user gesture (pointerdown/keydown) before the first sound. */
+  /**
+   * Call from an activation-triggering gesture (pointerup, touchend, click,
+   * keydown – not a touch pointerdown, which browsers don't count).
+   *
+   * A context that isn't running at that moment is replaced rather than
+   * resumed: a context created inside a gesture starts running, while
+   * resume() on an interrupted iOS context doesn't reliably take.
+   */
   unlock() {
     if (!this.enabled) return
-    if (!this.ctx) {
-      const Ctor = window.AudioContext ?? (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext
-      if (!Ctor) return
-      this.ctx = new Ctor()
-      this.master = this.ctx.createGain()
-      this.master.gain.value = this.masterLevel()
-      this.master.connect(this.ctx.destination)
-      this.echo = this.buildEcho(this.ctx, this.master)
-    }
-    // Not just 'suspended': iOS Safari also reports a non-standard 'interrupted' state.
+    if (!this.ctx) return this.build('first gesture')
+    // 'interrupted' is a non-standard iOS state; treat anything but running alike.
+    if (this.ctx.state !== 'running') this.build(`was ${this.ctx.state}`)
+  }
+
+  private build(reason: string) {
+    const Ctor = window.AudioContext ?? (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext
+    if (!Ctor) return
+    // Closing a context the system already tore down can reject; it is gone either way.
+    this.ctx?.close().catch(() => {})
+    this.ctx = new Ctor()
+    this.master = this.ctx.createGain()
+    this.master.gain.value = this.masterLevel()
+    this.master.connect(this.ctx.destination)
+    this.echo = this.buildEcho(this.ctx, this.master)
+    this.contextsCreated++
+    this.lastRebuild = reason
     if (this.ctx.state !== 'running') void this.ctx.resume()
+  }
+
+  /** Snapshot for the dev panel. */
+  debugInfo() {
+    return {
+      state: this.ctx?.state ?? 'none',
+      contexts: this.contextsCreated,
+      lastRebuild: this.lastRebuild,
+    }
   }
 
   private buildEcho(ctx: AudioContext, out: AudioNode): GainNode {

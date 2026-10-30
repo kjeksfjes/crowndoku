@@ -1,6 +1,6 @@
 <!-- Dev-only tools (npm run dev). Excluded from production builds via import.meta.env.DEV. -->
 <script setup lang="ts">
-import { computed, ref, watch } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useGame } from '../game/store'
 import { DIFFICULTIES, type Difficulty, type Technique } from '../engine/types'
 import { MAX_SIZE, MIN_SIZE } from '../engine/generator'
@@ -64,6 +64,17 @@ function generate() {
   emit('close')
 }
 
+const audio = ref(sound.debugInfo())
+let audioTimer: ReturnType<typeof setInterval> | undefined
+onMounted(() => (audioTimer = setInterval(() => (audio.value = sound.debugInfo()), 500)))
+onBeforeUnmount(() => clearInterval(audioTimer))
+
+function testSound() {
+  sound.unlock()
+  sound.play('crown')
+  audio.value = sound.debugInfo()
+}
+
 const dragStyle = ref<DragSoundStyle>(sound.dragStyle)
 watch(dragStyle, (v) => (sound.dragStyle = v))
 
@@ -80,6 +91,13 @@ const reroll = () => (seed.value = Math.floor(Math.random() * 2 ** 31))
       {{ info.rating }}<br />
       <span class="muted">{{ info.counts }}</span>
     </p>
+
+    <div class="line audio">
+      <span class="info" data-testid="audio-info">
+        audio {{ audio.state }} · contexts {{ audio.contexts }}<span v-if="audio.lastRebuild"> · last: {{ audio.lastRebuild }}</span>
+      </span>
+      <button type="button" class="btn btn-quiet small" @click="testSound">Test sound</button>
+    </div>
 
     <fieldset class="line sound">
       <legend>Drag sound</legend>
@@ -180,6 +198,13 @@ select {
 }
 .seed {
   flex: 1;
+}
+.audio {
+  align-items: center;
+  justify-content: space-between;
+}
+.audio .info {
+  margin: 0;
 }
 .sound {
   border: 0;
