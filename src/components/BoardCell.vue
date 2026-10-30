@@ -17,16 +17,18 @@ const props = defineProps<{
   hintRole: HintRole
   tabbable: boolean
   label: string
-  /** Position in the completion wave. */
-  wave: number
+  /** When this cell's crown hops in the win sequence (ms). */
+  waveAt: number
   /** Sides on a region border (or the board edge): 1 top, 2 right, 4 bottom, 8 left. */
   edges: number
   /** Corners where the region turns inward: 1 top-left, 2 top-right, 4 bottom-right, 8 bottom-left. */
   innerCorners: number
   /** Non-zero while a region sheen passes; changes per sheen. */
   sheenKey: number
-  /** Steps from the crown, so the sheen travels outward. */
-  sheenStep: number
+  /** When the sheen starts (ms). */
+  sheenDelay: number
+  /** This cell's offset within its region's bounding box, and the box's size, in cells. */
+  regionBox: { x: number; y: number; w: number; h: number }
 }>()
 
 /**
@@ -47,6 +49,26 @@ const tileStyle = computed(() => {
     borderRadius: `${corner(1, 8, 1)} ${corner(1, 2, 2)} ${corner(4, 2, 4)} ${corner(4, 8, 8)}`,
   }
 })
+
+/**
+ * The sheen box covers the whole cell plus some bleed (the tile clips it), so
+ * neighbouring tiles' bands line up. The bleed reaches past the tile's own
+ * edge, even where merged tiles overlap, so no anti-aliased seam shows.
+ */
+const sheenStyle = computed(() => {
+  const e = props.edges
+  const side = (bit: number) => (e & bit ? 'var(--border-gap)' : 'var(--seam-gap)')
+  const { x, y, w, h } = props.regionBox
+  return {
+    top: `calc(-1 * ${side(1)} - var(--sheen-bleed))`,
+    left: `calc(-1 * ${side(8)} - var(--sheen-bleed))`,
+    '--rx': x,
+    '--ry': y,
+    '--rw': w,
+    '--rh': h,
+    animationDelay: `${props.sheenDelay}ms`,
+  }
+})
 </script>
 
 <template>
@@ -57,10 +79,10 @@ const tileStyle = computed(() => {
     :tabindex="tabbable ? 0 : -1"
     :aria-label="label"
     :class="[`focus-${focus}`, { 'has-crown': mark === 'crown' }]"
-    :style="{ '--cell-color': color, '--i': wave }"
+    :style="{ '--cell-color': color, '--wave-at': `${waveAt}ms` }"
   >
-    <span class="tile" :style="tileStyle" aria-hidden="true">
-      <span v-if="sheenKey" :key="sheenKey" class="sheen" :style="{ '--step': sheenStep }" />
+    <span class="tile" :class="{ 'top-edge': edges & 1 }" :style="tileStyle" aria-hidden="true">
+      <span v-if="sheenKey" :key="sheenKey" class="sheen" :style="sheenStyle" />
     </span>
     <Transition name="mark">
       <svg
@@ -111,26 +133,35 @@ const tileStyle = computed(() => {
   z-index: 2;
 }
 
-/* Soft light sweeping across a region when its crown is placed. */
+/*
+ * Soft light sweeping across a region when its crown is placed. The gradient
+ * is laid out over the region's bounding box (three widths wide, band in the
+ * middle) and shifted by the cell's offset in it, so all of a region's tiles
+ * show one continuous band moving from its left edge past its right. The
+ * bleed terms account for the box reaching past the cell.
+ */
 .sheen {
+  --sheen-bleed: 2px;
   position: absolute;
-  inset: 0;
-  background: linear-gradient(115deg, transparent 20%, rgba(255, 252, 240, 0.85) 50%, transparent 80%);
-  background-size: 250% 100%;
+  width: calc(var(--cell-px) + 2 * var(--sheen-bleed));
+  height: calc(var(--cell-px) + 2 * var(--sheen-bleed));
+  background: linear-gradient(115deg, transparent 38%, rgba(255, 252, 240, 0.85) 50%, transparent 62%) no-repeat;
+  background-size: calc(var(--rw) * var(--cell-px) * 3) calc(var(--rh) * var(--cell-px));
   opacity: 0;
-  animation: sheen 0.7s ease-out calc(var(--step) * 55ms) both;
+  animation: sheen 0.9s ease-in-out both;
 }
 @keyframes sheen {
   0% {
     opacity: 0;
-    background-position: 100% 0;
+    background-position: calc((var(--rx) + var(--rw) * 2) * var(--cell-px) * -1 + var(--sheen-bleed)) calc(var(--ry) * var(--cell-px) * -1 + var(--sheen-bleed));
   }
-  35% {
+  20%,
+  80% {
     opacity: 1;
   }
   100% {
     opacity: 0;
-    background-position: 0 0;
+    background-position: calc(var(--rx) * var(--cell-px) * -1 + var(--sheen-bleed)) calc(var(--ry) * var(--cell-px) * -1 + var(--sheen-bleed));
   }
 }
 .cell:focus-visible .tile {
@@ -209,11 +240,6 @@ const tileStyle = computed(() => {
   box-shadow: inset 0 0 0 3px var(--gold-deep);
 }
 
-/* Completion wave */
-:global(.board.is-complete) .crown-icon {
-  animation: crown-wave 0.7s var(--ease-spring) calc(var(--i) * 75ms + 120ms) both;
-}
-
 /* Transitions */
 .mark-enter-active {
   transition:
@@ -260,16 +286,6 @@ const tileStyle = computed(() => {
   100% {
     transform: scale(1);
     filter: drop-shadow(0 1.5px 1px rgba(110, 70, 10, 0.3));
-  }
-}
-@keyframes crown-wave {
-  0%,
-  100% {
-    transform: none;
-  }
-  40% {
-    transform: translateY(-14%) scale(1.12);
-    filter: drop-shadow(0 0 8px rgba(255, 214, 120, 0.95));
   }
 }
 @keyframes shake {

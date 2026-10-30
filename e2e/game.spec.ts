@@ -218,6 +218,16 @@ test.describe('rating and replay', () => {
     await expect(page.getByTestId('earned-rating')).toHaveAttribute('aria-label', '2 of 3 crowns')
   })
 
+  test('a tap during the win sequence skips straight to the awarded crowns', async ({ page }) => {
+    await openGame(page)
+    await solveLevel1(page)
+    await tap(page, L1.wrongCell)
+    // Played out in full, the last crown lands about 3 s after the win.
+    await expect(page.locator('[data-testid="earned-rating"] .landed')).toHaveCount(3, { timeout: 1000 })
+    await page.getByTestId('next-level').click()
+    await expect(page.getByTestId('level')).toHaveText('2')
+  })
+
   test('a solved level can be replayed for more crowns without moving progression', async ({ page }) => {
     await openGame(page)
     await doubleTap(page, L1.wrongCell)

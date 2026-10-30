@@ -11,6 +11,7 @@ import HowToPlay from './components/HowToPlay.vue'
 import LevelList from './components/LevelList.vue'
 import { useGame } from './game/store'
 import { levelConfig } from './engine/progression'
+import { finale } from './game/finale'
 
 const game = useGame()
 const { actions, settings } = game
@@ -68,6 +69,7 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKeydown))
       :crowns="game.crownCount.value"
       :size="puzzle?.size ?? null"
       :rating="game.rating.value"
+      :departed="status === 'complete' ? finale.departed : 0"
       @levels="levelsOpen = true"
     />
 
@@ -116,6 +118,7 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKeydown))
     :record="game.lastCompletion.value"
     :next="levelConfig(game.progressLevel.value)"
     :mode="mode"
+    :regions="puzzle?.size ?? 0"
     @next="actions.nextLevel()"
   />
   <div class="sr-only" aria-live="polite" aria-atomic="true" data-testid="announcer">{{ game.announcement.value }}</div>

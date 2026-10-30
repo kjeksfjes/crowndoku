@@ -1,20 +1,23 @@
 <script setup lang="ts">
-import { computed, onMounted, ref } from 'vue'
-import CrownIcon from './CrownIcon.vue'
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import type { CompletedLevel } from '../game/persistence'
 import type { LevelConfig } from '../engine/progression'
 import { ratingFor } from '../game/rating'
 import { sound } from '../game/audio'
+import { FLIGHT_MS, finale, finaleTimeline } from '../game/finale'
 
 /**
  * `mode`: a progression level moves on to the next one; a replay or a dev
- * sandbox puzzle returns to the player's level (`next`).
+ * sandbox puzzle returns to the player's level (`next`). `regions` sets the
+ * length of the board's part of the win sequence, which the card waits for.
  */
-const props = defineProps<{ record: CompletedLevel; next: LevelConfig; mode: 'progression' | 'replay' | 'custom' }>()
-defineEmits<{ next: [] }>()
+const props = defineProps<{ record: CompletedLevel; next: LevelConfig; mode: 'progression' | 'replay' | 'custom'; regions: number }>()
+const emit = defineEmits<{ next: [] }>()
+const overlay = ref<HTMLElement | null>(null)
+const card = ref<HTMLElement | null>(null)
 const button = ref<HTMLButtonElement | null>(null)
-/** Inert until the entrance finishes, so the tap that completed the board can't click "Next level". */
-const ready = ref(false)
+const slotEls: (SVGSVGElement | null)[] = []
+const flyerEls: (SVGSVGElement | null)[] = []
 
 const time = computed(() => {
   const s = Math.round(props.record.timeMs / 1000)
@@ -26,33 +29,153 @@ const TAGLINES = {
   2: 'Nicely done. One more crown for a clean solve.',
   1: 'Solved! Fewer slips earn more crowns.',
 }
-const ENTRANCE_MS = 1100
-/** Earned crowns pop in one by one after the card lands, each with a chime. */
-const REVEAL_START_MS = 1250
-const REVEAL_STEP_MS = 320
 const LABELS = { intro: 'Intro', easy: 'Easy', medium: 'Medium', hard: 'Hard', expert: 'Expert' }
 
-// Focus after the entrance animation so screen readers land on the action.
+/**
+ * The three crown slots: the middle one upright, the outer two smaller and
+ * tilted. `x` places the slot's left edge from the card's centre (px). Slots
+ * are placed by position, not translate, so scaling a crown keeps it in place.
+ */
+const SLOTS = [
+  { x: -77, top: 14, rotate: -14, scale: 0.72 },
+  { x: -32, top: 0, rotate: 0, scale: 1 },
+  { x: 13, top: 14, rotate: 14, scale: 0.72 },
+]
+const CROWN_PX = 64
+/** A skipped sequence still lets the card land before it takes taps. */
+const SKIP_ENTRANCE_MS = 300
+
+const timeline = finaleTimeline(props.regions)
+const mountedAt = performance.now()
+/** Inert until the entrance finishes, so the tap that won (or skipped) can't land on "Next level". */
+const ready = ref(false)
+/**
+ * A press that began on the ready card. A tap that started earlier (and was
+ * held through the entrance) still ends in a click here, which must not count.
+ */
+let pressedWhileReady = false
+
+// The overlay only takes pointer events once ready.
+function onPress() {
+  pressedWhileReady = true
+}
+
+function onNext(e: MouseEvent) {
+  // detail 0: activated from the keyboard.
+  if (e.detail === 0 || pressedWhileReady) emit('next')
+}
+/** Skipped before the card showed: it enters quickly instead of on the sequence's schedule. */
+const quickEntrance = ref(false)
+/** Earned crowns that have landed (they land in order). */
+const landed = ref(0)
+/** Landed without a flight, after a skip. */
+const settledQuietly = ref(false)
+
+let timers: ReturnType<typeof setTimeout>[] = []
+const flights: Animation[] = []
+
+function enter() {
+  ready.value = true
+  // Focus after the entrance so screen readers land on the action.
+  button.value?.focus({ preventScroll: true })
+}
+
+function center(r: DOMRect) {
+  return { x: r.left + r.width / 2, y: r.top + r.height / 2 }
+}
+
+/** The i-th crown at stake leaves the top bar and arcs into its slot on the card. */
+function fly(i: number) {
+  finale.departed = i + 1
+  const from = document.querySelector(`[data-stake="${i}"]`)
+  const slot = slotEls[i]
+  const flyer = flyerEls[i]
+  if (!from || !slot || !flyer || !overlay.value) return land(i)
+  const origin = overlay.value.getBoundingClientRect()
+  const fromRect = from.getBoundingClientRect()
+  const a = center(fromRect)
+  const b = center(slot.getBoundingClientRect())
+  const { rotate, scale } = SLOTS[i]
+  // Up and out to an apex, fanning to each slot's side, then dropping in.
+  const mid = { x: (a.x + b.x) / 2 + (i - 1) * 28, y: (a.y + b.y) / 2 - 60 }
+  const at = (p: { x: number; y: number }, s: number, r: number) =>
+    `translate(${p.x - origin.left - CROWN_PX / 2}px, ${p.y - origin.top - CROWN_PX / 2}px) rotate(${r}deg) scale(${s})`
+  const flight = flyer.animate(
+    [
+      // Rise slowing into the apex, then fall speeding up into the slot, so it lands with weight.
+      { transform: at(a, fromRect.width / CROWN_PX, 0), opacity: 1, easing: 'cubic-bezier(0.25, 0.6, 0.45, 1)' },
+      { transform: at(mid, scale * 1.15, rotate / 2), opacity: 1, offset: 0.5, easing: 'cubic-bezier(0.55, 0, 0.85, 0.45)' },
+      { transform: at(b, scale, rotate), opacity: 1 },
+    ],
+    // Held on the last frame until the slot's crown has rendered underneath it.
+    { duration: FLIGHT_MS, fill: 'forwards' },
+  )
+  flights.push(flight)
+  flight.onfinish = () => land(i, flight)
+}
+
+async function land(i: number, flight?: Animation) {
+  landed.value = i + 1
+  sound.play('rate', i)
+  card.value?.animate([{ translate: '0 0' }, { translate: '0 2px' }, { translate: '0 0' }], { duration: 260, easing: 'ease-out' })
+  await nextTick()
+  flight?.cancel()
+}
+
+/** Skip: everything jumps to its final state, without the remaining chimes. */
+function finishNow() {
+  timers.forEach(clearTimeout)
+  timers = []
+  flights.forEach((f) => f.cancel())
+  if (landed.value < rating.value) settledQuietly.value = true
+  landed.value = rating.value
+  finale.departed = rating.value
+  if (ready.value) return
+  quickEntrance.value = performance.now() - mountedAt < timeline.cardAt
+  timers.push(setTimeout(enter, SKIP_ENTRANCE_MS))
+}
+
 onMounted(() => {
-  setTimeout(() => {
-    ready.value = true
-    button.value?.focus({ preventScroll: true })
-  }, ENTRANCE_MS)
-  for (let i = 0; i < rating.value; i++) setTimeout(() => sound.play('rate', i), REVEAL_START_MS + i * REVEAL_STEP_MS)
+  if (finale.skipped) return finishNow()
+  timers.push(setTimeout(enter, timeline.readyAt))
+  for (let i = 0; i < rating.value; i++) timers.push(setTimeout(() => fly(i), timeline.awardAt(i)))
+})
+watch(
+  () => finale.skipped,
+  (skipped) => skipped && finishNow(),
+)
+onBeforeUnmount(() => {
+  timers.forEach(clearTimeout)
+  flights.forEach((f) => f.cancel())
 })
 </script>
 
 <template>
-  <div class="overlay" :class="{ ready }" role="dialog" aria-modal="true" aria-labelledby="complete-title">
-    <div class="card">
+  <div
+    ref="overlay"
+    class="overlay"
+    :class="{ ready, quick: quickEntrance }"
+    @pointerdown="onPress"
+    :style="{ '--card-at': `${timeline.cardAt}ms` }"
+    role="dialog"
+    aria-modal="true"
+    aria-labelledby="complete-title"
+  >
+    <div ref="card" class="card">
       <div class="crowns" role="img" data-testid="earned-rating" :aria-label="`${rating} of 3 crowns`">
-        <CrownIcon
-          v-for="i in 3"
+        <svg
+          v-for="(slot, i) in SLOTS"
           :key="i"
+          :ref="(el) => (slotEls[i] = el as SVGSVGElement | null)"
           class="c"
-          :class="[`c${i}`, i <= rating ? 'earned' : 'unearned']"
-          :style="{ '--delay': `${REVEAL_START_MS + (i - 1) * REVEAL_STEP_MS}ms` }"
-        />
+          :class="i >= rating ? 'unearned' : i < landed ? ['landed', { quiet: settledQuietly }] : 'waiting'"
+          :style="{ top: `${slot.top}px`, left: `calc(50% + ${slot.x}px)`, transform: `rotate(${slot.rotate}deg) scale(${slot.scale})` }"
+          viewBox="0 0 48 48"
+          aria-hidden="true"
+          focusable="false"
+        >
+          <use href="#i-crown" />
+        </svg>
       </div>
       <h2 id="complete-title">{{ mode === 'custom' ? 'Puzzle complete' : `Level ${record.level} complete` }}</h2>
       <p class="tagline">{{ TAGLINES[rating] }}</p>
@@ -70,11 +193,22 @@ onMounted(() => {
           <dd>{{ record.hints }}</dd>
         </div>
       </dl>
-      <button ref="button" type="button" class="btn btn-gold next" data-testid="next-level" @click="$emit('next')">
+      <button ref="button" type="button" class="btn btn-gold next" data-testid="next-level" @click="onNext">
         {{ mode === 'progression' ? 'Next level' : `Back to level ${next.level}` }}
       </button>
       <p class="upnext">Level {{ next.level }} · {{ next.size }}×{{ next.size }} · {{ LABELS[next.difficulty] }}</p>
     </div>
+    <svg
+      v-for="i in rating"
+      :key="i"
+      :ref="(el) => (flyerEls[i - 1] = el as SVGSVGElement | null)"
+      class="flyer"
+      viewBox="0 0 48 48"
+      aria-hidden="true"
+      focusable="false"
+    >
+      <use href="#i-crown" />
+    </svg>
   </div>
 </template>
 
@@ -89,7 +223,7 @@ onMounted(() => {
   background: rgba(247, 241, 232, 0.55);
   backdrop-filter: blur(5px);
   -webkit-backdrop-filter: blur(5px);
-  animation: fade 0.4s ease-out 0.85s both;
+  animation: fade 0.4s ease-out var(--card-at) both;
   pointer-events: none;
 }
 .overlay.ready {
@@ -102,37 +236,48 @@ onMounted(() => {
   padding: 30px 26px 22px;
   text-align: center;
   box-shadow: var(--shadow-lg);
-  animation: rise 0.55s var(--ease-spring) 0.9s both;
+  animation: rise 0.55s var(--ease-spring) calc(var(--card-at) + 50ms) both;
+}
+.overlay.quick {
+  animation: fade 0.2s ease-out both;
+}
+.quick .card {
+  animation: rise 0.3s var(--ease-out) both;
 }
 .crowns {
   position: relative;
   height: 70px;
   margin-bottom: 8px;
 }
-.c {
-  position: absolute;
-  left: 50%;
+.c,
+.flyer {
   width: 64px;
   height: 64px;
   filter: drop-shadow(0 4px 6px rgba(150, 100, 20, 0.3));
 }
-.c1 {
-  transform: translateX(-120%) rotate(-14deg) scale(0.72);
-  top: 14px;
+.c {
+  position: absolute;
+  /* Squash from the base, where the crown lands. */
+  transform-origin: 50% 85%;
 }
-.c2 {
-  transform: translateX(-50%);
-  top: 0;
+.c.waiting {
+  opacity: 0;
 }
-.c3 {
-  transform: translateX(20%) rotate(14deg) scale(0.72);
-  top: 14px;
-}
-/* Earned crowns pop in (individual scale/translate compose with the transform above). */
-.c.earned {
+/* A landed crown squashes on impact and settles (individual scale/translate compose with the slot's transform). */
+.c.landed {
   animation:
-    earn 0.55s var(--ease-spring) var(--delay) both,
-    bob 2.4s ease-in-out calc(var(--delay) + 0.6s) infinite;
+    stamp 0.4s ease-out both,
+    bob 2.4s ease-in-out 0.5s infinite;
+}
+.c.landed.quiet {
+  animation: bob 2.4s ease-in-out infinite;
+}
+.flyer {
+  position: absolute;
+  left: 0;
+  top: 0;
+  opacity: 0;
+  pointer-events: none;
 }
 .c.unearned {
   filter: grayscale(1);
@@ -192,16 +337,16 @@ dd {
     opacity: 0;
   }
 }
-@keyframes earn {
+@keyframes stamp {
   from {
-    scale: 0.3;
-    opacity: 0.2;
-    filter: grayscale(1);
+    scale: 1;
+  }
+  25% {
+    scale: 1.1 0.86;
+    filter: drop-shadow(0 0 12px rgba(255, 214, 120, 0.95));
   }
   60% {
-    scale: 1.18;
-    opacity: 1;
-    filter: grayscale(0) drop-shadow(0 0 10px rgba(255, 214, 120, 0.9));
+    scale: 0.97 1.04;
   }
   to {
     scale: 1;

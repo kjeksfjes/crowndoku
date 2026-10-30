@@ -8,7 +8,7 @@
  * few oscillators with short envelopes; chimes run through a soft echo bus.
  */
 
-export type SoundName = 'cross' | 'drag' | 'erase' | 'dragErase' | 'crown' | 'miss' | 'undo' | 'hint' | 'complete' | 'rate'
+export type SoundName = 'cross' | 'drag' | 'erase' | 'dragErase' | 'crown' | 'miss' | 'undo' | 'hint' | 'region' | 'complete' | 'rate'
 
 /** Minimum gap between drag ticks, so fast swipes don't turn into a buzz. */
 const DRAG_TICK_MS = 55
@@ -170,7 +170,8 @@ class SoundEngine {
 
   /**
    * `step` raises 'crown' (a run of correct crowns) and 'rate' (crowns
-   * revealed on completion) by that many pentatonic notes.
+   * revealed on completion) by that many pentatonic notes. For 'region' it
+   * counts pentatonic notes from C6, so a run ending on step 0 resolves there.
    */
   play(name: SoundName, step = 0) {
     if (!this.enabled || !this.ctx || !this.master || this.ctx.state !== 'running') return
@@ -215,12 +216,18 @@ class SoundEngine {
         this.bell(t, 659.3, 0.09, 0.4)
         this.bell(t + 0.07, 987.8, 0.08, 0.5)
         return
+      case 'region': {
+        // Pentatonic notes walking up the octaves (step -5 is C5, step 0 is C6).
+        const scale = PENTATONIC_ST.length - 1
+        const octave = Math.floor(step / scale)
+        const st = 12 * octave + PENTATONIC_ST[step - octave * scale]
+        this.bell(t, 1046.5 * semitones(st), 0.13, 0.7)
+        return
+      }
       case 'complete': {
-        // C6 E6 G6 C7, then a soft chord underneath.
-        const notes = [1046.5, 1318.5, 1568, 2093]
-        notes.forEach((f, i) => this.bell(t + i * 0.095, f, 0.16, 0.9 + i * 0.15))
-        const chordAt = t + notes.length * 0.095
-        for (const f of [523.25, 659.3, 784]) this.tone(chordAt, 'sine', f, f, 0.06, 1.4, 4000, 0.06)
+        // A soft C major chord with a high C on top.
+        for (const f of [523.25, 659.3, 784]) this.tone(t, 'sine', f, f, 0.07, 1.6, 4000, 0.05)
+        this.bell(t + 0.02, 2093, 0.1, 1.2)
         return
       }
     }

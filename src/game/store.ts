@@ -20,6 +20,7 @@ import { loadCustom, loadLevel, prefetchLevel } from '../worker/client'
 import type { GenerateResult } from '../engine/generator'
 import type { CustomPuzzle } from './levels'
 import { ratingFor } from './rating'
+import { startFinale, stopFinale } from './finale'
 import { regionCells } from '../engine/rules'
 
 /**
@@ -59,7 +60,7 @@ const awayFromProgression = () => sandbox.value !== null || replay.value !== nul
 /** Correct crowns in a row; each one chimes a step higher, a slip resets it. */
 let crownStreak = 0
 /** Sheen across a region whose crown was just placed. */
-const shimmer = shallowRef<{ origin: number; cells: number[]; token: number } | null>(null)
+const shimmer = shallowRef<{ cells: number[]; token: number } | null>(null)
 let shimmerToken = 0
 const SHIMMER_MS = 1400
 /** Bumps on every board change; used to count a hint once per board state. */
@@ -149,7 +150,7 @@ function play(name: SoundName, step = 0) {
 
 function startShimmer(s: GameSession, crown: number) {
   const token = ++shimmerToken
-  shimmer.value = { origin: crown, cells: regionCells(s.puzzle)[s.puzzle.regions[crown]], token }
+  shimmer.value = { cells: regionCells(s.puzzle)[s.puzzle.regions[crown]], token }
   setTimeout(() => {
     if (shimmer.value?.token === token) shimmer.value = null
   }, SHIMMER_MS)
@@ -159,6 +160,7 @@ function startShimmer(s: GameSession, crown: number) {
 function resetLevelFeedback() {
   crownStreak = 0
   shimmer.value = null
+  stopFinale()
 }
 
 /** iPhone experimental haptics also tap for crosses; Android vibration stays for crowns and mistakes. */
@@ -313,7 +315,7 @@ function complete(s: GameSession) {
     lastCompletion.value = { level: 0, timeMs: Math.round(elapsed()), mistakes: s.state.mistakes, hints: s.state.hintsUsed }
     status.value = 'complete'
     hint.value = null
-    setTimeout(() => play('complete'), 260)
+    startFinale(s.puzzle.size)
     announce('Puzzle complete!')
     return
   }
@@ -333,7 +335,7 @@ function complete(s: GameSession) {
   status.value = 'complete'
   hint.value = null
   persist()
-  setTimeout(() => play('complete'), 260)
+  startFinale(s.puzzle.size)
   haptic([18, 70, 28])
   announce(`Level ${level.value} complete! ${ratingFor(record.mistakes, record.hints)} of 3 crowns.`)
   prefetchLevel(progress.level)

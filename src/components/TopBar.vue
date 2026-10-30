@@ -11,6 +11,8 @@ const props = defineProps<{
   size: number | null
   /** Crowns still at stake for this level (null while loading). */
   rating: number | null
+  /** Crowns that have flown off to the completion card. */
+  departed: number
 }>()
 defineEmits<{ levels: [] }>()
 
@@ -37,7 +39,7 @@ const rank = computed(() => (props.difficulty ? DIFFICULTIES.indexOf(props.diffi
           data-testid="rating"
           :aria-label="`${rating} of 3 crowns at stake`"
         >
-          <CrownIcon v-for="i in 3" :key="i" class="mini" :class="{ lost: i > rating }" />
+          <CrownIcon v-for="i in 3" :key="i" class="mini" :data-stake="i - 1" :class="{ lost: i > rating, departed: i <= departed }" />
         </span>
       </span>
     </button>
@@ -99,6 +101,11 @@ const rank = computed(() => (props.difficulty ? DIFFICULTIES.indexOf(props.diffi
   filter: grayscale(1);
   opacity: 0.28;
   transform: scale(0.82) translateY(2px);
+}
+.mini.departed {
+  opacity: 0;
+  transform: scale(0.5);
+  transition-duration: 0.15s;
 }
 .eyebrow {
   font-size: 0.7rem;

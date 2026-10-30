@@ -7,6 +7,7 @@ import { CROSS, CROWN, MISS } from '../game/session'
 import { assignRegionColors, PALETTE } from '../ui/palette'
 import { settings } from '../game/store'
 import { registerHapticSwitch, switchHapticsSupported } from '../game/haptics'
+import { finale, finaleTimeline } from '../game/finale'
 
 const game = useGame()
 const { actions } = game
@@ -23,14 +24,18 @@ const colors = computed(() => assignRegionColors(puzzle.value))
 
 watch(puzzle, () => (focusedCell.value = 0))
 
+const complete = computed(() => game.status.value === 'complete')
+/** Region shapes show with region spacing, and on a solved board, where the regions merge. */
+const regionAware = computed(() => settings.regionSpacing || complete.value)
+
 /**
  * Sides of each cell that face another region or the board edge (1 top,
- * 2 right, 4 bottom, 8 left). Without region spacing every side counts as a
+ * 2 right, 4 bottom, 8 left). Without region shapes every side counts as a
  * border, which gives an even grid.
  */
 const edges = computed(() => {
   const { size: n, regions } = puzzle.value
-  if (!settings.regionSpacing) return regions.map(() => 15)
+  if (!regionAware.value) return regions.map(() => 15)
   return regions.map((id, cell) => {
     const r = Math.floor(cell / n)
     const c = cell % n
@@ -42,11 +47,11 @@ const edges = computed(() => {
 /**
  * Corners of each cell where its region turns inward (1 top-left, 2 top-right,
  * 4 bottom-right, 8 bottom-left): both sides at that corner stay in the
- * region, but the diagonal cell doesn't. Only relevant with region spacing.
+ * region, but the diagonal cell doesn't. Only relevant with region shapes.
  */
 const innerCorners = computed(() => {
   const { size: n, regions } = puzzle.value
-  if (!settings.regionSpacing) return regions.map(() => 0)
+  if (!regionAware.value) return regions.map(() => 0)
   return regions.map((id, cell) => {
     const r = Math.floor(cell / n)
     const c = cell % n
@@ -71,20 +76,51 @@ const hintView = computed(() => {
   return { roles, focus: new Set(h.focus) }
 })
 
-/** Region sheen: steps (Manhattan distance) from the crown for each cell it covers. */
-const sheen = computed(() => {
-  const sh = game.shimmer.value
-  if (!sh) return null
-  const n = size.value
-  const dist = (c: number) => Math.abs(Math.floor(c / n) - Math.floor(sh.origin / n)) + Math.abs((c % n) - (sh.origin % n))
-  return { token: sh.token, cells: new Map(sh.cells.map((c) => [c, dist(c)])) }
+/** Sheen key for the win sequence; placement sheens use the store's positive tokens. */
+const FINALE_SHEEN = -1
+
+/**
+ * Each cell's place in its region's bounding box (in cells), so the region's
+ * tiles share one sheen that sweeps across the whole region as a single band.
+ */
+const regionBoxes = computed(() => {
+  const { size: n, regions } = puzzle.value
+  const bounds = new Map<number, { r0: number; c0: number; r1: number; c1: number }>()
+  regions.forEach((id, cell) => {
+    const r = Math.floor(cell / n)
+    const c = cell % n
+    const b = bounds.get(id)
+    if (!b) bounds.set(id, { r0: r, c0: c, r1: r, c1: c })
+    else Object.assign(b, { r0: Math.min(b.r0, r), c0: Math.min(b.c0, c), r1: Math.max(b.r1, r), c1: Math.max(b.c1, c) })
+  })
+  return regions.map((id, cell) => {
+    const b = bounds.get(id)!
+    return { x: (cell % n) - b.c0, y: Math.floor(cell / n) - b.r0, w: b.c1 - b.c0 + 1, h: b.r1 - b.r0 + 1 }
+  })
 })
 
-const crownOrder = computed(() => {
-  // Completion wave runs row by row.
-  const order = new Map<number, number>()
-  puzzle.value.solution.forEach((c, r) => order.set(r * size.value + c, r))
-  return order
+/** Cells of the region whose sheen runs after a crown is placed. */
+const sheen = computed(() => {
+  const sh = game.shimmer.value
+  return sh ? { token: sh.token, cells: new Set(sh.cells) } : null
+})
+
+/**
+ * Win sequence: regions take their turn in crown order from the top row.
+ * Each crown hops as the sheen sweeps across its region.
+ */
+const finaleView = computed(() => {
+  if (!complete.value) return null
+  const { size: n, regions, solution } = puzzle.value
+  const t = finaleTimeline(n)
+  const crownAt = new Map<number, number>()
+  const sheenAt = new Map<number, number>()
+  solution.forEach((c, r) => {
+    const crown = r * n + c
+    crownAt.set(crown, t.regionAt(r))
+    regions.forEach((id, cell) => id === regions[crown] && sheenAt.set(cell, t.regionAt(r)))
+  })
+  return { crownAt, sheenAt }
 })
 
 function cellLabel(cell: number, mark: CellMark): string {
@@ -109,11 +145,12 @@ const cells = computed(() => {
       focus: (hv ? (hv.focus.has(cell) ? 'in' : hv.roles.has(cell) ? 'target' : 'out') : 'none') as HintFocus,
       hintRole: hv?.roles.get(cell) ?? null,
       label: cellLabel(cell, mark),
-      wave: crownOrder.value.get(cell) ?? 0,
+      waveAt: finaleView.value?.crownAt.get(cell) ?? 0,
       edges: edges.value[cell],
       innerCorners: innerCorners.value[cell],
-      sheenKey: sheen.value?.cells.has(cell) ? sheen.value.token : 0,
-      sheenStep: sheen.value?.cells.get(cell) ?? 0,
+      sheenKey: finaleView.value ? FINALE_SHEEN : sheen.value?.cells.has(cell) ? sheen.value.token : 0,
+      sheenDelay: finaleView.value?.sheenAt.get(cell) ?? 0,
+      regionBox: regionBoxes.value[cell],
     }
   })
 })
@@ -217,7 +254,7 @@ function onKeydown(e: KeyboardEvent) {
 </script>
 
 <template>
-  <div class="board" :class="{ spaced: settings.regionSpacing, 'is-complete': game.status.value === 'complete', 'has-hint': !!hintView }" :style="{ '--n': size }">
+  <div class="board" :class="{ spaced: settings.regionSpacing, 'is-complete': complete, 'finale-skip': complete && finale.skipped, 'has-hint': !!hintView }" :style="{ '--n': size }">
     <component :is="useSwitchHaptics ? 'label' : 'div'" class="haptic-surface">
       <input v-if="useSwitchHaptics" ref="hapticSwitch" class="haptic-switch" type="checkbox" switch tabindex="-1" aria-hidden="true" />
       <div
@@ -247,11 +284,12 @@ function onKeydown(e: KeyboardEvent) {
             :hint-role="item.hintRole"
             :tabbable="item.cell === focusedCell"
             :label="item.label"
-            :wave="item.wave"
+            :wave-at="item.waveAt"
             :edges="item.edges"
             :inner-corners="item.innerCorners"
             :sheen-key="item.sheenKey"
-            :sheen-step="item.sheenStep"
+            :sheen-delay="item.sheenDelay"
+            :region-box="item.regionBox"
           />
         </div>
       </div>
@@ -265,6 +303,8 @@ function onKeydown(e: KeyboardEvent) {
 <style scoped>
 .board {
   --cell: calc(var(--board-size) / var(--n));
+  /* One grid track: the board less its padding, split evenly. */
+  --cell-px: calc((var(--board-size) - 2 * var(--pad)) / var(--n));
   /* Half the spacing between two tiles. Even by default; with region spacing,
      tight inside a region and wide across a border. */
   --seam-gap: clamp(0.5px, calc(var(--cell) * 0.012), 1px);
@@ -282,8 +322,15 @@ function onKeydown(e: KeyboardEvent) {
     inset 0 1px 0 rgba(255, 255, 255, 0.6),
     var(--shadow-md);
 }
-.board.spaced {
+.board.spaced,
+.board.is-complete {
   --border-gap: clamp(2.5px, calc(var(--cell) * 0.065), 4.5px);
+}
+/* Solved: each region merges into one solid shape. Tiles overlap by a pixel so
+   no seam of board shows through between them. */
+.board.is-complete {
+  --seam-gap: -1px;
+  --seam-radius: 0px;
 }
 .grid {
   position: relative;
@@ -312,5 +359,50 @@ function onKeydown(e: KeyboardEvent) {
   height: 1px;
   opacity: 0;
   pointer-events: none;
+}
+
+/* Win sequence: marks clear, the region merges, and the crown hops on its turn. */
+.board.is-complete :deep(.cross) {
+  opacity: 0;
+  scale: 0.6;
+  transition:
+    opacity 0.3s ease-in,
+    scale 0.3s ease-in;
+}
+.board.is-complete :deep(.tile) {
+  transition:
+    inset 0.5s var(--ease-out) 0.2s,
+    border-radius 0.5s var(--ease-out) 0.2s;
+}
+/* A merged region reads as one piece: only its top edge keeps the highlight. */
+.board.is-complete :deep(.tile) {
+  box-shadow: none;
+}
+.board.is-complete :deep(.tile.top-edge) {
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.45);
+}
+.board.is-complete :deep(.crown-icon) {
+  animation: crown-wave 0.7s var(--ease-spring) var(--wave-at) both;
+}
+.board.finale-skip :deep(.crown-icon),
+.board.finale-skip :deep(.sheen) {
+  animation: none;
+}
+.board.finale-skip :deep(.sheen) {
+  display: none;
+}
+.board.finale-skip :deep(.tile),
+.board.finale-skip :deep(.cross) {
+  transition: none;
+}
+@keyframes crown-wave {
+  0%,
+  100% {
+    transform: none;
+  }
+  40% {
+    transform: translateY(-14%) scale(1.12);
+    filter: drop-shadow(0 0 8px rgba(255, 214, 120, 0.95));
+  }
 }
 </style>
