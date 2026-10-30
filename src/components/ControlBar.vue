@@ -48,14 +48,14 @@ defineEmits<{ undo: []; hint: []; settings: [] }>()
   height: 54px;
   border-radius: 50%;
   background: var(--surface);
-  box-shadow: var(--shadow-sm), inset 0 1px 0 rgba(255, 255, 255, 0.8);
+  box-shadow: var(--shadow-sm), inset 0 1px 0 var(--highlight-strong);
   transition:
     transform 0.15s var(--ease-out),
     box-shadow 0.2s,
     opacity 0.2s;
 }
 .chip-gold {
-  background: linear-gradient(180deg, #fff6e2, #fbe7bd);
+  background: linear-gradient(180deg, var(--gold-soft-top), var(--gold-soft-bottom));
   color: var(--gold-ink);
 }
 .control:active .chip {

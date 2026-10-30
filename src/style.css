@@ -1,32 +1,81 @@
+/*
+ * Colours come in light/dark pairs via light-dark(), which follows the
+ * root's colour scheme: the device's by default, or the player's choice
+ * (data-theme, set by ui/theme.ts).
+ *
+ * Dark is its own warm palette rather than an inversion: a brown-black
+ * ladder where raised surfaces get lighter instead of relying on shadows,
+ * off-white ink, and mid-tone tiles that glow against a sunk tray. Dark
+ * surfaces are in OKLCH so the lightness steps read directly.
+ */
 :root {
-  --bg: #f7f1e8;
-  --bg-glow: #fdf9f2;
-  --surface: #fffbf5;
-  --surface-2: #f3ebdf;
-  --ink: #3a2e24;
-  --ink-soft: #6f5f50;
-  --ink-faint: #a49482;
-  --line: rgba(84, 60, 38, 0.12);
+  color-scheme: light dark;
+  --bg: light-dark(#f7f1e8, oklch(0.2 0.012 65));
+  --bg-glow: light-dark(#fdf9f2, oklch(0.25 0.017 70));
+  --surface: light-dark(#fffbf5, oklch(0.265 0.013 65));
+  --surface-2: light-dark(#f3ebdf, oklch(0.32 0.014 65));
+  /* The tray behind the tiles: below the page in light, sunk beneath it in dark. */
+  --board-bg: light-dark(#e8ddcd, oklch(0.155 0.01 65));
+  --ink: light-dark(#3a2e24, oklch(0.93 0.014 80));
+  --ink-soft: light-dark(#6f5f50, oklch(0.79 0.02 75));
+  --ink-faint: light-dark(#a49482, oklch(0.63 0.02 70));
+  --line: light-dark(rgba(84, 60, 38, 0.12), rgba(255, 240, 220, 0.1));
+  /* Marks on tiles (crosses, misses, error flash, hint marks). Dark-mode tiles
+     are mid-tones, so these stay dark there too, a step deeper than in light. */
+  --mark: light-dark(#6f5f50, #2a2119);
+  --miss: light-dark(#b9574d, #a1301f);
+  --danger: light-dark(#d14b3f, #a01f15);
+  --gold-deep: light-dark(#b97a18, #6b4408);
   --gold: #e3a73a;
-  --gold-deep: #b97a18;
-  --gold-ink: #6e4708;
-  --danger: #d14b3f;
-  --miss: #b9574d;
-  --board-bg: #e8ddcd;
-  --focus: #3b6fd8;
-  --shadow-sm: 0 1px 2px rgba(84, 60, 38, 0.08), 0 2px 6px rgba(84, 60, 38, 0.06);
-  --shadow-md: 0 2px 4px rgba(84, 60, 38, 0.06), 0 10px 28px -10px rgba(84, 60, 38, 0.3);
-  --shadow-lg: 0 24px 60px -18px rgba(60, 40, 20, 0.45), 0 4px 12px rgba(60, 40, 20, 0.1);
+  /* Text on a soft gold surface; text on solid gold is --on-gold. */
+  --gold-ink: light-dark(#6e4708, #f5cf7a);
+  --on-gold: #6e4708;
+  --gold-soft-top: light-dark(#fff6e2, oklch(0.35 0.05 80));
+  --gold-soft-bottom: light-dark(#fbe7bd, oklch(0.3 0.045 75));
+  --danger-soft: light-dark(#f6dcd8, oklch(0.33 0.07 25));
+  --danger-ink: light-dark(#8c2a21, #ffb3a6);
+  --focus: light-dark(#3b6fd8, #8cb0ff);
+  --track: light-dark(#d9cfc1, oklch(0.42 0.015 70));
+  --knob: light-dark(#fff, #f2ebe1);
+  --backdrop: light-dark(rgba(58, 42, 28, 0.34), rgba(0, 0, 0, 0.55));
+  /* Top-edge light on raised things: strong on paper, a glint in the dark. */
+  --highlight: light-dark(rgba(255, 255, 255, 0.45), rgba(255, 255, 255, 0.12));
+  --highlight-strong: light-dark(rgba(255, 255, 255, 0.8), rgba(255, 255, 255, 0.06));
+  --tile-shade: light-dark(rgba(84, 60, 38, 0.07), rgba(0, 0, 0, 0.2));
+  --crown-ring: light-dark(rgba(255, 244, 214, 0.75), rgba(255, 222, 150, 0.4));
+  --hint-ring: light-dark(rgba(255, 255, 255, 0.95), rgba(255, 248, 235, 0.85));
+  --sheen: light-dark(rgba(255, 252, 240, 0.85), rgba(255, 240, 205, 0.55));
+  --glow: rgba(255, 214, 120, 0.95);
+  --crown-shadow: light-dark(rgba(110, 70, 10, 0.3), rgba(0, 0, 0, 0.45));
+  --shadow-sm:
+    0 1px 2px light-dark(rgba(84, 60, 38, 0.08), rgba(0, 0, 0, 0.35)),
+    0 2px 6px light-dark(rgba(84, 60, 38, 0.06), rgba(0, 0, 0, 0.25));
+  --shadow-md:
+    0 2px 4px light-dark(rgba(84, 60, 38, 0.06), rgba(0, 0, 0, 0.25)),
+    0 10px 28px -10px light-dark(rgba(84, 60, 38, 0.3), rgba(0, 0, 0, 0.6));
+  --shadow-lg:
+    0 24px 60px -18px light-dark(rgba(60, 40, 20, 0.45), rgba(0, 0, 0, 0.7)),
+    0 4px 12px light-dark(rgba(60, 40, 20, 0.1), rgba(0, 0, 0, 0.3));
   --font: ui-rounded, 'SF Pro Rounded', 'Nunito', 'Quicksand', system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
   --ease-spring: cubic-bezier(0.34, 1.56, 0.64, 1);
   --ease-out: cubic-bezier(0.22, 1, 0.36, 1);
+}
+:root[data-theme='light'] {
   color-scheme: light;
+}
+:root[data-theme='dark'] {
+  color-scheme: dark;
 }
 
 *,
 *::before,
 *::after {
   box-sizing: border-box;
+}
+
+html {
+  /* Also what ui/theme.ts reads for the browser chrome colour. */
+  background-color: var(--bg);
 }
 
 html,
@@ -89,7 +138,7 @@ button {
 }
 .btn-gold {
   background: linear-gradient(180deg, #f2c25f 0%, var(--gold) 100%);
-  color: var(--gold-ink);
+  color: var(--on-gold);
   box-shadow: 0 1px 0 rgba(255, 255, 255, 0.6) inset, 0 6px 16px -6px rgba(185, 122, 24, 0.7);
 }
 .btn-quiet {
@@ -97,8 +146,8 @@ button {
   color: var(--ink);
 }
 .btn-danger {
-  background: #f6dcd8;
-  color: #8c2a21;
+  background: var(--danger-soft);
+  color: var(--danger-ink);
 }
 
 @media (prefers-reduced-motion: reduce) {

@@ -163,6 +163,23 @@ test.describe('rules and progress', () => {
   })
 })
 
+test.describe('appearance', () => {
+  test('follows the device until a theme is chosen, which then sticks', async ({ page }) => {
+    await page.emulateMedia({ colorScheme: 'dark' })
+    await openGame(page)
+    const html = page.locator('html')
+    const lightBg = 'rgb(247, 241, 232)'
+    await expect(html).not.toHaveCSS('background-color', lightBg)
+    await page.getByRole('button', { name: 'Settings' }).click()
+    await expect(page.getByRole('radio', { name: 'Auto' })).toBeChecked()
+    await page.locator('.segment', { hasText: 'Light' }).click()
+    await expect(html).toHaveCSS('background-color', lightBg)
+    await page.reload()
+    await page.locator('.cell').first().waitFor()
+    await expect(html).toHaveCSS('background-color', lightBg)
+  })
+})
+
 test.describe('keyboard', () => {
   test.skip(({ isMobile }) => isMobile, 'keyboard play is a desktop feature')
 

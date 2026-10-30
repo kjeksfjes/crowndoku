@@ -4,7 +4,7 @@ import BoardCell, { type CellMark, type HintFocus, type HintRole } from './Board
 import { useGame } from '../game/store'
 import { GestureRecognizer } from '../game/gestures'
 import { CROSS, CROWN, MISS } from '../game/session'
-import { assignRegionColors, PALETTE } from '../ui/palette'
+import { assignRegionColors, PALETTE, regionColor } from '../ui/palette'
 import { settings } from '../game/store'
 import { registerHapticSwitch, switchHapticsSupported } from '../game/haptics'
 import { finale, finaleTimeline } from '../game/finale'
@@ -141,7 +141,7 @@ const cells = computed(() => {
     return {
       cell,
       mark,
-      color: PALETTE[colors.value[puzzle.value.regions[cell]]].hex,
+      color: regionColor(colors.value[puzzle.value.regions[cell]]),
       errorKey: game.errorFlash.get(cell) ?? 0,
       focus: (hv ? (hv.focus.has(cell) ? 'in' : hv.roles.has(cell) ? 'target' : 'out') : 'none') as HintFocus,
       hintRole: hv?.roles.get(cell) ?? null,
@@ -302,36 +302,88 @@ function onKeydown(e: KeyboardEvent) {
 </template>
 
 <style scoped>
+/*
+ * Registered (typed) so the solved-board merge can transition them. Tile edges,
+ * corners and the concave-corner fillets all derive from these, so they move
+ * together on every frame of the merge.
+ */
+@property --seam-gap {
+  syntax: '<length>';
+  inherits: true;
+  initial-value: 0px;
+}
+@property --border-gap {
+  syntax: '<length>';
+  inherits: true;
+  initial-value: 0px;
+}
+@property --seam-radius {
+  syntax: '<length>';
+  inherits: true;
+  initial-value: 0px;
+}
+@property --inner-radius {
+  syntax: '<length>';
+  inherits: true;
+  initial-value: 0px;
+}
+/* How far a solved board has merged, 0 to 1. */
+@property --merge {
+  syntax: '<number>';
+  inherits: true;
+  initial-value: 0;
+}
+
 .board {
   --cell: calc(var(--board-size) / var(--n));
   /* One grid track: the board less its padding, split evenly. */
   --cell-px: calc((var(--board-size) - 2 * var(--pad)) / var(--n));
-  /* Half the spacing between two tiles. Even by default; with region spacing,
+  /* Half the spacing between two tiles, and the tile corners. The even grid
+     treats every side as a border, and its seam values say the same, so a
+     solved board can morph from it without a jump. With region spacing,
      tight inside a region and wide across a border. */
-  --seam-gap: clamp(0.5px, calc(var(--cell) * 0.012), 1px);
   --border-gap: clamp(1px, calc(var(--cell) * 0.03), 2px);
-  --seam-radius: clamp(2px, calc(var(--cell) * 0.06), 4px);
-  --inner-radius: calc(var(--cell-radius) * 0.7);
+  --seam-gap: var(--border-gap);
+  --seam-radius: var(--cell-radius);
+  --inner-radius: var(--cell-radius);
   --pad: clamp(4px, calc(var(--board-size) * 0.016), 9px);
   --cell-radius: clamp(5px, calc(var(--cell) * 0.18), 11px);
+  /* A solved region's concave corners (BoardCell): growing in with the merge,
+     late (squared) so they only show once the tiles have nearly met, to end
+     concentric with the facing corner across the gap. */
+  --fillet-r: calc((var(--cell-radius) + 2 * var(--border-gap)) * var(--merge) * var(--merge));
+  --fillet-overlap: calc(var(--merge) * 1px);
   width: var(--board-size);
   height: var(--board-size);
   padding: var(--pad);
   border-radius: calc(var(--cell-radius) + var(--pad));
   background: var(--board-bg);
   box-shadow:
-    inset 0 1px 0 rgba(255, 255, 255, 0.6),
+    inset 0 1px 0 var(--highlight),
     var(--shadow-md);
 }
 .board.spaced,
 .board.is-complete {
   --border-gap: clamp(2.5px, calc(var(--cell) * 0.065), 4.5px);
 }
+.board.spaced {
+  --seam-gap: clamp(0.5px, calc(var(--cell) * 0.012), 1px);
+  --seam-radius: clamp(2px, calc(var(--cell) * 0.06), 4px);
+  --inner-radius: calc(var(--cell-radius) * 0.7);
+}
 /* Solved: each region merges into one solid shape. Tiles overlap by a pixel so
    no seam of board shows through between them. */
 .board.is-complete {
   --seam-gap: -1px;
   --seam-radius: 0px;
+  --inner-radius: 0px;
+  --merge: 1;
+  transition:
+    --seam-gap 0.45s var(--ease-out),
+    --border-gap 0.45s var(--ease-out),
+    --seam-radius 0.45s var(--ease-out),
+    --inner-radius 0.45s var(--ease-out),
+    --merge 0.45s var(--ease-out);
 }
 .grid {
   position: relative;
@@ -370,17 +422,20 @@ function onKeydown(e: KeyboardEvent) {
     opacity 0.3s ease-in,
     scale 0.3s ease-in;
 }
+/* Concave corners round off as the regions merge: the tile corner is cut back and the fillet fills in. */
 .board.is-complete :deep(.tile) {
-  transition:
-    inset 0.5s var(--ease-out) 0.2s,
-    border-radius 0.5s var(--ease-out) 0.2s;
+  mask-image: var(--fillet-mask, none);
+  mask-composite: intersect;
+}
+.board.is-complete :deep(.fillet) {
+  display: block;
 }
 /* A merged region reads as one piece: only its top edge keeps the highlight. */
 .board.is-complete :deep(.tile) {
   box-shadow: none;
 }
 .board.is-complete :deep(.tile.top-edge) {
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.45);
+  box-shadow: inset 0 1px 0 var(--highlight);
 }
 .board.is-complete :deep(.crown-icon) {
   animation: crown-wave 0.7s var(--ease-spring) var(--wave-at) both;
@@ -392,7 +447,7 @@ function onKeydown(e: KeyboardEvent) {
 .board.finale-skip :deep(.sheen) {
   display: none;
 }
-.board.finale-skip :deep(.tile),
+.board.finale-skip,
 .board.finale-skip :deep(.cross) {
   transition: none;
 }
@@ -403,7 +458,7 @@ function onKeydown(e: KeyboardEvent) {
   }
   40% {
     transform: translateY(-14%) scale(1.12);
-    filter: drop-shadow(0 0 8px rgba(255, 214, 120, 0.95));
+    filter: drop-shadow(0 0 8px var(--glow));
   }
 }
 </style>

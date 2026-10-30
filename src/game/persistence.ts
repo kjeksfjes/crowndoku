@@ -13,7 +13,12 @@ import { CROSS, CROWN, HISTORY_LIMIT, MISS, type HistoryMark, type Mark, type Se
 const STORAGE_KEY = 'crowndoku:save'
 const SAVE_VERSION = 1
 
+/** Follow the device's light or dark appearance, or pin one. */
+export type ThemePref = 'system' | 'light' | 'dark'
+export const THEME_PREFS: readonly ThemePref[] = ['system', 'light', 'dark']
+
 export interface Settings {
+  theme: ThemePref
   sound: boolean
   /** 0..1 */
   volume: number
@@ -27,6 +32,7 @@ export interface Settings {
 }
 
 export const DEFAULT_SETTINGS: Settings = {
+  theme: 'system',
   sound: true,
   volume: 0.7,
   autoEliminate: true,
@@ -77,7 +83,9 @@ function parseSettings(raw: unknown): Settings {
   const s = isObj(raw) ? raw : {}
   const bool = (k: keyof Settings) => (typeof s[k] === 'boolean' ? (s[k] as boolean) : (DEFAULT_SETTINGS[k] as boolean))
   const volume = typeof s.volume === 'number' && s.volume >= 0 && s.volume <= 1 ? s.volume : DEFAULT_SETTINGS.volume
+  const theme = THEME_PREFS.find((t) => t === s.theme) ?? DEFAULT_SETTINGS.theme
   return {
+    theme,
     sound: bool('sound'),
     volume,
     autoEliminate: bool('autoEliminate'),

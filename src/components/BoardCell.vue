@@ -32,6 +32,27 @@ const props = defineProps<{
 }>()
 
 /**
+ * On a solved board, where a region turns inward its corner is rounded with
+ * radius --fillet-r, tangent to both edges. The radius grows in with the merge
+ * and ends at the cell radius plus the whole gap, which makes the curve
+ * concentric with the facing region's outer corner, so the gap keeps its width
+ * round the bend. A fillet piece fills the corner, and the tile, which reaches
+ * into the corner, has the circle cut out of it (GameBoard applies both only
+ * when solved).
+ */
+const fillets = computed(() =>
+  [1, 2, 4, 8].filter((bit) => props.innerCorners & bit).map((bit) => ({ bit, right: bit === 2 || bit === 4, bottom: bit === 4 || bit === 8 })),
+)
+
+function filletCut({ right, bottom }: { right: boolean; bottom: boolean }) {
+  // The circle's centre, from the tile's edge: the region's edge (border gap
+  // inside the cell edge, which the tile overlaps by the seam gap), then the radius.
+  const past = 'var(--seam-gap) - var(--border-gap) + var(--fillet-r)'
+  const at = (far: boolean) => (far ? `calc(100% + ${past})` : `calc(-1 * (${past}))`)
+  return `radial-gradient(circle var(--fillet-r) at ${at(right)} ${at(bottom)}, transparent calc(var(--fillet-r) - 0.6px), #000 var(--fillet-r))`
+}
+
+/**
  * Regions read as groups through spacing: the tile sits a hair from
  * same-region neighbours and further back from region borders, and only
  * corners where two borders meet get the full rounding.
@@ -47,7 +68,14 @@ const tileStyle = computed(() => {
   return {
     inset: `${side(1)} ${side(2)} ${side(4)} ${side(8)}`,
     borderRadius: `${corner(1, 8, 1)} ${corner(1, 2, 2)} ${corner(4, 2, 4)} ${corner(4, 8, 8)}`,
+    '--fillet-mask': fillets.value.length ? fillets.value.map(filletCut).join(', ') : undefined,
   }
+})
+
+/** The region band a sheen in this cell shows: its place in the region's box, and its start. */
+const sheenBand = computed(() => {
+  const { x, y, w, h } = props.regionBox
+  return { '--rx': x, '--ry': y, '--rw': w, '--rh': h, animationDelay: `${props.sheenDelay}ms` }
 })
 
 /**
@@ -58,15 +86,10 @@ const tileStyle = computed(() => {
 const sheenStyle = computed(() => {
   const e = props.edges
   const side = (bit: number) => (e & bit ? 'var(--border-gap)' : 'var(--seam-gap)')
-  const { x, y, w, h } = props.regionBox
   return {
+    ...sheenBand.value,
     top: `calc(-1 * ${side(1)} - var(--sheen-bleed))`,
     left: `calc(-1 * ${side(8)} - var(--sheen-bleed))`,
-    '--rx': x,
-    '--ry': y,
-    '--rw': w,
-    '--rh': h,
-    animationDelay: `${props.sheenDelay}ms`,
   }
 })
 </script>
@@ -83,6 +106,9 @@ const sheenStyle = computed(() => {
   >
     <span class="tile" :class="{ 'top-edge': edges & 1 }" :style="tileStyle" aria-hidden="true">
       <span v-if="sheenKey" :key="sheenKey" class="sheen" :style="sheenStyle" />
+    </span>
+    <span v-for="f in fillets" :key="f.bit" class="fillet" :class="[f.right ? 'at-right' : 'at-left', f.bottom ? 'at-bottom' : 'at-top']" aria-hidden="true">
+      <span v-if="sheenKey" :key="sheenKey" class="sheen" :style="sheenBand" />
     </span>
     <Transition name="mark">
       <svg
@@ -117,7 +143,7 @@ const sheenStyle = computed(() => {
   outline: none;
   cursor: pointer;
 }
-.cell > :not(.tile) {
+.cell > :not(.tile, .fillet) {
   grid-area: 1 / 1;
   position: relative;
 }
@@ -126,11 +152,65 @@ const sheenStyle = computed(() => {
   overflow: hidden;
   background: var(--cell-color);
   box-shadow:
-    inset 0 1px 0 rgba(255, 255, 255, 0.45),
-    inset 0 -1.5px 0 rgba(84, 60, 38, 0.07);
+    inset 0 1px 0 var(--highlight),
+    inset 0 -1.5px 0 var(--tile-shade);
 }
 .cell:focus-visible {
   z-index: 2;
+}
+
+/*
+ * A concave corner's fillet: a square from the region's inner corner point
+ * towards the diagonal cell, masked to leave out the circle centred at its far
+ * corner. It reaches a pixel back over the tiles (--fillet-overlap) so no seam
+ * shows where they meet. Top-facing ones carry on the region's top-edge
+ * highlight round the curve.
+ */
+.fillet {
+  --fx: 100%;
+  --fy: 100%;
+  position: absolute;
+  display: none;
+  overflow: hidden;
+  width: calc(var(--fillet-r) + var(--fillet-overlap));
+  height: calc(var(--fillet-r) + var(--fillet-overlap));
+  pointer-events: none;
+  background: var(--cell-color);
+  mask-image: radial-gradient(circle var(--fillet-r) at var(--fx) var(--fy), transparent calc(var(--fillet-r) - 0.6px), #000 var(--fillet-r));
+}
+.fillet.at-right {
+  left: calc(100% - var(--border-gap) - var(--fillet-overlap));
+}
+.fillet.at-left {
+  --fx: 0%;
+  right: calc(100% - var(--border-gap) - var(--fillet-overlap));
+}
+.fillet.at-bottom {
+  top: calc(100% - var(--border-gap) - var(--fillet-overlap));
+}
+.fillet.at-top {
+  --fy: 0%;
+  bottom: calc(100% - var(--border-gap) - var(--fillet-overlap));
+  background:
+    radial-gradient(circle var(--fillet-r) at var(--fx) var(--fy), transparent calc(var(--fillet-r) - 0.6px), var(--highlight) var(--fillet-r), transparent calc(var(--fillet-r) + 1px)),
+    var(--cell-color);
+}
+/* The region's sheen, on the same box as the tile's (the cell plus bleed), with
+   bleed enough to reach the part of the fillet outside the cell. */
+.fillet > .sheen {
+  --sheen-bleed: var(--fillet-r);
+}
+.fillet.at-right > .sheen {
+  left: calc(var(--border-gap) + var(--fillet-overlap) - var(--cell-px) - var(--sheen-bleed));
+}
+.fillet.at-left > .sheen {
+  left: calc(var(--fillet-r) - var(--border-gap) - var(--sheen-bleed));
+}
+.fillet.at-bottom > .sheen {
+  top: calc(var(--border-gap) + var(--fillet-overlap) - var(--cell-px) - var(--sheen-bleed));
+}
+.fillet.at-top > .sheen {
+  top: calc(var(--fillet-r) - var(--border-gap) - var(--sheen-bleed));
 }
 
 /*
@@ -145,7 +225,7 @@ const sheenStyle = computed(() => {
   position: absolute;
   width: calc(var(--cell-px) + 2 * var(--sheen-bleed));
   height: calc(var(--cell-px) + 2 * var(--sheen-bleed));
-  background: linear-gradient(115deg, transparent 38%, rgba(255, 252, 240, 0.85) 50%, transparent 62%) no-repeat;
+  background: linear-gradient(115deg, transparent 38%, var(--sheen) 50%, transparent 62%) no-repeat;
   background-size: calc(var(--rw) * var(--cell-px) * 3) calc(var(--rh) * var(--cell-px));
   opacity: 0;
   animation: sheen 0.9s ease-in-out both;
@@ -172,7 +252,7 @@ const sheenStyle = computed(() => {
 .cross {
   width: 52%;
   height: 52%;
-  color: var(--ink-soft);
+  color: var(--mark);
   opacity: 0.8;
   transition:
     color 0.5s ease,
@@ -198,13 +278,13 @@ const sheenStyle = computed(() => {
 .crown-icon {
   width: 76%;
   height: 76%;
-  filter: drop-shadow(0 1.5px 1px rgba(110, 70, 10, 0.3));
+  filter: drop-shadow(0 1.5px 1px var(--crown-shadow));
 }
 .has-crown .tile {
   box-shadow:
-    inset 0 1px 0 rgba(255, 255, 255, 0.5),
-    inset 0 0 0 2px rgba(255, 244, 214, 0.75),
-    inset 0 -1.5px 0 rgba(84, 60, 38, 0.07);
+    inset 0 1px 0 var(--highlight),
+    inset 0 0 0 2px var(--crown-ring),
+    inset 0 -1.5px 0 var(--tile-shade);
 }
 
 /* Hints */
@@ -214,8 +294,8 @@ const sheenStyle = computed(() => {
 }
 .focus-in .tile {
   box-shadow:
-    inset 0 0 0 2.5px rgba(255, 255, 255, 0.95),
-    0 0 0 1px rgba(84, 60, 38, 0.08);
+    inset 0 0 0 2.5px var(--hint-ring),
+    0 0 0 1px var(--line);
 }
 .hint-mark {
   display: grid;
@@ -276,16 +356,16 @@ const sheenStyle = computed(() => {
   0% {
     transform: scale(0.3) translateY(10%);
     opacity: 0;
-    filter: drop-shadow(0 0 0 rgba(255, 210, 110, 0));
+    filter: drop-shadow(0 0 0 transparent);
   }
   55% {
     transform: scale(1.16);
     opacity: 1;
-    filter: drop-shadow(0 0 7px rgba(255, 210, 110, 0.95));
+    filter: drop-shadow(0 0 7px var(--glow));
   }
   100% {
     transform: scale(1);
-    filter: drop-shadow(0 1.5px 1px rgba(110, 70, 10, 0.3));
+    filter: drop-shadow(0 1.5px 1px var(--crown-shadow));
   }
 }
 @keyframes shake {

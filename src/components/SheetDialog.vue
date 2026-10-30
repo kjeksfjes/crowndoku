@@ -53,7 +53,7 @@ function onBackdrop(e: MouseEvent) {
   animation: sheet-up 0.32s var(--ease-out);
 }
 .sheet::backdrop {
-  background: rgba(58, 42, 28, 0.34);
+  background: var(--backdrop);
   backdrop-filter: blur(3px);
   -webkit-backdrop-filter: blur(3px);
 }

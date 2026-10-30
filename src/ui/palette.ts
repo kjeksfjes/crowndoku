@@ -2,21 +2,30 @@ import type { Puzzle } from '../engine/types'
 import { neighbors4 } from '../engine/rules'
 import { createRng } from '../engine/rng'
 
-/** Soft, warm region colours. Twelve, so every region on a 12×12 board is unique. */
-export const PALETTE: { name: string; hex: string }[] = [
-  { name: 'peach', hex: '#f7c59f' },
-  { name: 'butter', hex: '#f4e19c' },
-  { name: 'sage', hex: '#c5dca8' },
-  { name: 'mint', hex: '#a9dec9' },
-  { name: 'sky', hex: '#afd5f0' },
-  { name: 'periwinkle', hex: '#c1c4f2' },
-  { name: 'lilac', hex: '#ddbdeb' },
-  { name: 'rose', hex: '#f5b8c8' },
-  { name: 'coral', hex: '#f4a99a' },
-  { name: 'seafoam', hex: '#9ed6d8' },
-  { name: 'pistachio', hex: '#dce8a4' },
-  { name: 'sand', hex: '#e9d3b4' },
+/**
+ * Soft, warm region colours. Twelve, so every region on a 12×12 board is unique.
+ * Each dark variant keeps its light colour's OKLCH hue, at about 0.62 lightness
+ * (with less of the light set's spread) and slightly more chroma: mid-tones that
+ * glow against the dark tray, stay distinct, and keep dark crosses on them at
+ * 3.4:1 contrast or more.
+ */
+export const PALETTE: { name: string; hex: string; dark: string }[] = [
+  { name: 'peach', hex: '#f7c59f', dark: '#aa774f' },
+  { name: 'butter', hex: '#f4e19c', dark: '#a28e42' },
+  { name: 'sage', hex: '#c5dca8', dark: '#778e58' },
+  { name: 'mint', hex: '#a9dec9', dark: '#59917c' },
+  { name: 'sky', hex: '#afd5f0', dark: '#6188a4' },
+  { name: 'periwinkle', hex: '#c1c4f2', dark: '#777aa8' },
+  { name: 'lilac', hex: '#ddbdeb', dark: '#9272a0' },
+  { name: 'rose', hex: '#f5b8c8', dark: '#a96c7d' },
+  { name: 'coral', hex: '#f4a99a', dark: '#ac6052' },
+  { name: 'seafoam', hex: '#9ed6d8', dark: '#4f8b8e' },
+  { name: 'pistachio', hex: '#dce8a4', dark: '#8a954d' },
+  { name: 'sand', hex: '#e9d3b4', dark: '#9a8464' },
 ]
+
+/** A palette colour as CSS, following the page's colour scheme. */
+export const regionColor = (i: number) => `light-dark(${PALETTE[i].hex}, ${PALETTE[i].dark})`
 
 /** sRGB hex → OKLab, for perceptual colour distance. */
 function oklab(hex: string): [number, number, number] {

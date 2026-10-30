@@ -220,7 +220,7 @@ onBeforeUnmount(() => {
   display: grid;
   place-items: center;
   padding: 24px max(16px, env(safe-area-inset-right)) calc(24px + env(safe-area-inset-bottom)) max(16px, env(safe-area-inset-left));
-  background: rgba(247, 241, 232, 0.55);
+  background: color-mix(in srgb, var(--bg) 55%, transparent);
   backdrop-filter: blur(5px);
   -webkit-backdrop-filter: blur(5px);
   animation: fade 0.4s ease-out var(--card-at) both;
@@ -253,7 +253,7 @@ onBeforeUnmount(() => {
 .flyer {
   width: 64px;
   height: 64px;
-  filter: drop-shadow(0 4px 6px rgba(150, 100, 20, 0.3));
+  filter: drop-shadow(0 4px 6px var(--crown-shadow));
 }
 .c {
   position: absolute;
@@ -343,7 +343,7 @@ dd {
   }
   25% {
     scale: 1.1 0.86;
-    filter: drop-shadow(0 0 12px rgba(255, 214, 120, 0.95));
+    filter: drop-shadow(0 0 12px var(--glow));
   }
   60% {
     scale: 0.97 1.04;

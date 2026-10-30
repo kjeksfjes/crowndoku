@@ -1,9 +1,12 @@
 <script setup lang="ts">
 import SheetDialog from './SheetDialog.vue'
 import CrownIcon from './CrownIcon.vue'
+import { PALETTE, regionColor } from '../ui/palette'
 
 defineProps<{ open: boolean; firstTime: boolean }>()
 const emit = defineEmits<{ close: [] }>()
+/** Demo tiles in region colours, so they match the board in either theme. */
+const tile = (name: string) => ({ background: regionColor(PALETTE.findIndex((p) => p.name === name)) })
 </script>
 
 <template>
@@ -12,15 +15,15 @@ const emit = defineEmits<{ close: [] }>()
     <p class="lead">Crowns may never touch – not even diagonally. Every puzzle has exactly one solution, and you can always reach it by logic alone.</p>
     <ul class="gestures">
       <li>
-        <span class="demo"><svg viewBox="0 0 24 24" class="x"><use href="#i-cross" /></svg></span>
+        <span class="demo" :style="tile('butter')"><svg viewBox="0 0 24 24" class="x"><use href="#i-cross" /></svg></span>
         <span><strong>Tap</strong> to mark a cell you've ruled out. Tap again to clear it.</span>
       </li>
       <li>
-        <span class="demo drag"><svg v-for="i in 3" :key="i" viewBox="0 0 24 24" class="x"><use href="#i-cross" /></svg></span>
+        <span class="demo drag" :style="tile('sky')"><svg v-for="i in 3" :key="i" viewBox="0 0 24 24" class="x"><use href="#i-cross" /></svg></span>
         <span><strong>Drag</strong> across cells to mark several at once.</span>
       </li>
       <li>
-        <span class="demo"><CrownIcon /></span>
+        <span class="demo" :style="tile('butter')"><CrownIcon /></span>
         <span><strong>Double-tap</strong> to place a crown. A wrong guess turns into a red cross.</span>
       </li>
     </ul>
@@ -53,7 +56,6 @@ const emit = defineEmits<{ close: [] }>()
   width: 58px;
   height: 44px;
   border-radius: 12px;
-  background: #f4e19c;
   display: grid;
   place-items: center;
 }
@@ -61,12 +63,11 @@ const emit = defineEmits<{ close: [] }>()
   display: flex;
   justify-content: center;
   gap: 0;
-  background: #afd5f0;
 }
 .demo .x {
   width: 22px;
   height: 22px;
-  color: var(--ink-soft);
+  color: var(--mark);
 }
 .demo.drag .x {
   width: 17px;

@@ -100,7 +100,7 @@ function choose(n: number) {
   transform: scale(0.95);
 }
 .level.is-current {
-  background: linear-gradient(180deg, #fff6e2, #fbe7bd);
+  background: linear-gradient(180deg, var(--gold-soft-top), var(--gold-soft-bottom));
   color: var(--gold-ink);
 }
 .level.is-playing {

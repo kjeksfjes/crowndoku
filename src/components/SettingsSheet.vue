@@ -2,11 +2,13 @@
 import { defineAsyncComponent, ref, watch } from 'vue'
 import SheetDialog from './SheetDialog.vue'
 import { settings } from '../game/store'
+import { THEME_PREFS } from '../game/persistence'
 import { hapticsSupported, switchHapticsSupported } from '../game/haptics'
 
 const props = defineProps<{ open: boolean; puzzleId: string | null; solved: number }>()
 const emit = defineEmits<{ close: []; reset: []; howTo: [] }>()
 const confirmReset = ref(false)
+const THEME_LABELS = { system: 'Auto', light: 'Light', dark: 'Dark' }
 // Vite replaces import.meta.env.DEV with false in production, so the panel isn't bundled.
 const DevPanel = import.meta.env.DEV ? defineAsyncComponent(() => import('./DevPanel.vue')) : null
 
@@ -62,6 +64,22 @@ function doReset() {
         </span>
         <input v-model="settings.experimentalHaptics" type="checkbox" role="switch" class="switch" />
       </label>
+    </div>
+
+    <h3 class="group-title">Appearance</h3>
+    <div class="group">
+      <div class="row" role="radiogroup" aria-labelledby="theme-title">
+        <span class="row-text">
+          <span id="theme-title" class="row-title">Theme</span>
+          <span class="row-sub">Auto follows your device.</span>
+        </span>
+        <span class="segmented">
+          <label v-for="t in THEME_PREFS" :key="t" class="segment">
+            <input v-model="settings.theme" type="radio" name="theme" :value="t" />
+            <span>{{ THEME_LABELS[t] }}</span>
+          </label>
+        </span>
+      </div>
     </div>
 
     <h3 class="group-title">Accessibility</h3>
@@ -178,13 +196,52 @@ function doReset() {
   color: var(--ink-faint);
 }
 
+.segmented {
+  /* The chosen segment is raised: a lighter surface in dark, where a shadow wouldn't show. */
+  --segment-on: light-dark(var(--surface), var(--surface-2));
+  flex: none;
+  display: flex;
+  padding: 3px;
+  border-radius: 999px;
+  background: var(--line);
+}
+.segment {
+  position: relative;
+  cursor: pointer;
+}
+.segment input {
+  position: absolute;
+  opacity: 0;
+  pointer-events: none;
+}
+.segment span {
+  display: block;
+  padding: 6px 12px;
+  border-radius: 999px;
+  font-size: 0.85rem;
+  font-weight: 700;
+  color: var(--ink-soft);
+  transition:
+    background-color 0.2s,
+    color 0.2s;
+}
+.segment input:checked + span {
+  background: var(--segment-on);
+  color: var(--ink);
+  box-shadow: var(--shadow-sm);
+}
+.segment input:focus-visible + span {
+  outline: 2.5px solid var(--focus);
+  outline-offset: 1px;
+}
+
 .switch {
   appearance: none;
   flex: none;
   width: 50px;
   height: 30px;
   border-radius: 999px;
-  background: #d9cfc1;
+  background: var(--track);
   position: relative;
   cursor: pointer;
   transition: background-color 0.2s;
@@ -198,7 +255,7 @@ function doReset() {
   width: 24px;
   height: 24px;
   border-radius: 50%;
-  background: #fff;
+  background: var(--knob);
   box-shadow: 0 1px 3px rgba(0, 0, 0, 0.2);
   transition: transform 0.22s var(--ease-spring);
 }
@@ -214,7 +271,7 @@ function doReset() {
   width: min(58%, 220px);
   height: 6px;
   border-radius: 999px;
-  background: linear-gradient(90deg, var(--gold) var(--fill), #d9cfc1 var(--fill));
+  background: linear-gradient(90deg, var(--gold) var(--fill), var(--track) var(--fill));
   cursor: pointer;
 }
 .slider::-webkit-slider-thumb {
@@ -222,7 +279,7 @@ function doReset() {
   width: 24px;
   height: 24px;
   border-radius: 50%;
-  background: #fff;
+  background: var(--knob);
   box-shadow: 0 1px 4px rgba(0, 0, 0, 0.25);
 }
 .slider::-moz-range-thumb {
@@ -230,7 +287,7 @@ function doReset() {
   height: 24px;
   border: 0;
   border-radius: 50%;
-  background: #fff;
+  background: var(--knob);
   box-shadow: 0 1px 4px rgba(0, 0, 0, 0.25);
 }
 </style>

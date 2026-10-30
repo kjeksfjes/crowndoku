@@ -12,9 +12,11 @@ import LevelList from './components/LevelList.vue'
 import { useGame } from './game/store'
 import { levelConfig } from './engine/progression'
 import { finale } from './game/finale'
+import { useTheme } from './ui/theme'
 
 const game = useGame()
 const { actions, settings } = game
+useTheme(() => settings.theme)
 const settingsOpen = ref(false)
 const levelsOpen = ref(false)
 /** What the current board is: the progression, a replay, or a dev sandbox puzzle. */
@@ -162,7 +164,7 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKeydown))
   gap: 10px;
   text-align: center;
   border-radius: 24px;
-  background: rgba(232, 221, 205, 0.45);
+  background: color-mix(in srgb, var(--board-bg) 45%, transparent);
 }
 .placeholder p {
   margin: 0;
