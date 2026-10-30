@@ -82,7 +82,8 @@ class SoundEngine {
       this.master.connect(this.ctx.destination)
       this.echo = this.buildEcho(this.ctx, this.master)
     }
-    if (this.ctx.state === 'suspended') void this.ctx.resume()
+    // Not just 'suspended': iOS Safari also reports a non-standard 'interrupted' state.
+    if (this.ctx.state !== 'running') void this.ctx.resume()
   }
 
   private buildEcho(ctx: AudioContext, out: AudioNode): GainNode {
