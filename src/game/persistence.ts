@@ -19,6 +19,8 @@ export interface Settings {
   volume: number
   autoEliminate: boolean
   haptics: boolean
+  /** iPhone only: borrow the native switch's system tap (see haptics.ts). */
+  experimentalHaptics: boolean
   /** Accessibility: group each region's tiles, with wider gaps at region borders. */
   regionSpacing: boolean
   seenIntro: boolean
@@ -29,6 +31,7 @@ export const DEFAULT_SETTINGS: Settings = {
   volume: 0.7,
   autoEliminate: true,
   haptics: true,
+  experimentalHaptics: false,
   regionSpacing: false,
   seenIntro: false,
 }
@@ -78,6 +81,7 @@ function parseSettings(raw: unknown): Settings {
     volume,
     autoEliminate: bool('autoEliminate'),
     haptics: bool('haptics'),
+    experimentalHaptics: bool('experimentalHaptics'),
     regionSpacing: bool('regionSpacing'),
     seenIntro: bool('seenIntro'),
   }

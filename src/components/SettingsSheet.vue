@@ -2,7 +2,7 @@
 import { defineAsyncComponent, ref, watch } from 'vue'
 import SheetDialog from './SheetDialog.vue'
 import { settings } from '../game/store'
-import { hapticsSupported } from '../game/audio'
+import { hapticsSupported, switchHapticsSupported } from '../game/haptics'
 
 const props = defineProps<{ open: boolean; puzzleId: string | null; solved: number }>()
 const emit = defineEmits<{ close: []; reset: []; howTo: [] }>()
@@ -54,6 +54,13 @@ function doReset() {
       <label v-if="hapticsSupported" class="row">
         <span class="row-title">Vibration</span>
         <input v-model="settings.haptics" type="checkbox" role="switch" class="switch" />
+      </label>
+      <label v-if="switchHapticsSupported" class="row">
+        <span class="row-text">
+          <span class="row-title">Vibration (experimental)</span>
+          <span class="row-sub">A light tap whenever you mark a cell, using an iPhone system haptic. May not work on every iOS version.</span>
+        </span>
+        <input v-model="settings.experimentalHaptics" type="checkbox" role="switch" class="switch" />
       </label>
     </div>
 

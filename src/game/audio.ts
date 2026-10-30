@@ -253,10 +253,3 @@ class SoundEngine {
 }
 
 export const sound = new SoundEngine()
-
-/** Tiny haptic taps where the Vibration API exists (not iOS Safari). */
-export const hapticsSupported = typeof navigator !== 'undefined' && typeof navigator.vibrate === 'function'
-
-export function vibrate(pattern: number | number[]) {
-  if (hapticsSupported) navigator.vibrate(pattern)
-}

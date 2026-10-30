@@ -6,11 +6,16 @@ import { GestureRecognizer } from '../game/gestures'
 import { CROSS, CROWN } from '../game/session'
 import { assignRegionColors, PALETTE } from '../ui/palette'
 import { settings } from '../game/store'
+import { registerHapticSwitch, switchHapticsSupported } from '../game/haptics'
 
 const game = useGame()
 const { actions } = game
 const gridEl = ref<HTMLElement | null>(null)
 const focusedCell = ref(0)
+const hapticSwitch = ref<HTMLInputElement | null>(null)
+/** iPhone haptics need the board to be the label of a hidden switch (see haptics.ts). */
+const useSwitchHaptics = computed(() => switchHapticsSupported && settings.experimentalHaptics)
+watch(hapticSwitch, (input) => registerHapticSwitch(input))
 
 const puzzle = computed(() => game.puzzle.value!)
 const size = computed(() => puzzle.value.size)
@@ -180,38 +185,41 @@ function onKeydown(e: KeyboardEvent) {
 
 <template>
   <div class="board" :class="{ spaced: settings.regionSpacing, 'is-complete': game.status.value === 'complete', 'has-hint': !!hintView }" :style="{ '--n': size }">
-    <div
-      ref="gridEl"
-      class="grid"
-      role="grid"
-      :aria-label="`${size} by ${size} puzzle board`"
-      aria-describedby="board-help"
-      @pointerdown="onPointerDown"
-      @pointermove="onPointerMove"
-      @pointerup="onPointerUp"
-      @pointercancel="onPointerCancel"
-      @lostpointercapture="onPointerCancel"
-      @contextmenu.prevent
-      @keydown="onKeydown"
-      @focusin="(e) => (e.target as HTMLElement).dataset.cell && (focusedCell = Number((e.target as HTMLElement).dataset.cell))"
-    >
-      <div v-for="r in size" :key="r" role="row" class="row">
-        <BoardCell
-          v-for="item in cells.slice((r - 1) * size, r * size)"
-          :key="item.cell"
-          :index="item.cell"
-          :color="item.color"
-          :mark="item.mark"
-          :error-key="item.errorKey"
-          :focus="item.focus"
-          :hint-role="item.hintRole"
-          :tabbable="item.cell === focusedCell"
-          :label="item.label"
-          :wave="item.wave"
-          :edges="item.edges"
-        />
+    <component :is="useSwitchHaptics ? 'label' : 'div'" class="haptic-surface">
+      <input v-if="useSwitchHaptics" ref="hapticSwitch" class="haptic-switch" type="checkbox" switch tabindex="-1" aria-hidden="true" />
+      <div
+        ref="gridEl"
+        class="grid"
+        role="grid"
+        :aria-label="`${size} by ${size} puzzle board`"
+        aria-describedby="board-help"
+        @pointerdown="onPointerDown"
+        @pointermove="onPointerMove"
+        @pointerup="onPointerUp"
+        @pointercancel="onPointerCancel"
+        @lostpointercapture="onPointerCancel"
+        @contextmenu.prevent
+        @keydown="onKeydown"
+        @focusin="(e) => (e.target as HTMLElement).dataset.cell && (focusedCell = Number((e.target as HTMLElement).dataset.cell))"
+      >
+        <div v-for="r in size" :key="r" role="row" class="row">
+          <BoardCell
+            v-for="item in cells.slice((r - 1) * size, r * size)"
+            :key="item.cell"
+            :index="item.cell"
+            :color="item.color"
+            :mark="item.mark"
+            :error-key="item.errorKey"
+            :focus="item.focus"
+            :hint-role="item.hintRole"
+            :tabbable="item.cell === focusedCell"
+            :label="item.label"
+            :wave="item.wave"
+            :edges="item.edges"
+          />
+        </div>
       </div>
-    </div>
+    </component>
     <p id="board-help" class="sr-only">
       Arrow keys move. Space or X marks a cross. Enter or C places or removes a crown. Backspace clears a cross.
     </p>
@@ -254,5 +262,18 @@ function onKeydown(e: KeyboardEvent) {
 }
 .row {
   display: contents;
+}
+.haptic-surface {
+  position: relative;
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+.haptic-switch {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  opacity: 0;
+  pointer-events: none;
 }
 </style>

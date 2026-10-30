@@ -14,7 +14,8 @@ import {
   type CompletedLevel,
   type Settings,
 } from './persistence'
-import { sound, vibrate, type SoundName } from './audio'
+import { sound, type SoundName } from './audio'
+import { armSwitchTap, hapticsSupported, switchHapticsSupported, vibrate } from './haptics'
 import { loadCustom, loadLevel, prefetchLevel } from '../worker/client'
 import type { GenerateResult } from '../engine/generator'
 import type { CustomPuzzle } from './levels'
@@ -135,8 +136,15 @@ function play(name: SoundName) {
   sound.play(name)
 }
 
+/** iPhone experimental haptics also tap for crosses; Android vibration stays for crowns and mistakes. */
+function tapHaptic() {
+  if (switchHapticsSupported && settings.experimentalHaptics) armSwitchTap()
+}
+
 function haptic(pattern: number | number[]) {
-  if (settings.haptics) vibrate(pattern)
+  if (hapticsSupported && settings.haptics) vibrate(pattern)
+  // iOS can only give one system tap, so patterns collapse to a single tap.
+  else if (switchHapticsSupported && settings.experimentalHaptics) armSwitchTap()
 }
 
 function announce(text: string) {
@@ -291,6 +299,7 @@ export const actions = {
     const result = s.tap(cell)
     tickedCell = result === 'ignored' ? null : cell
     if (result === 'ignored') return
+    tapHaptic()
     play(result === 'crossed' ? 'cross' : 'erase')
     changed()
   },
