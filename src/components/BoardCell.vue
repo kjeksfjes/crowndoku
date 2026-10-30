@@ -117,10 +117,9 @@ const tileStyle = computed(() => {
     color 0.5s ease,
     opacity 0.3s;
 }
+/* Same size as a manual cross; lighter, so player marks still stand out. */
 .cross.is-auto {
-  width: 40%;
-  height: 40%;
-  opacity: 0.42;
+  opacity: 0.55;
 }
 .cross.is-error {
   color: var(--danger);
