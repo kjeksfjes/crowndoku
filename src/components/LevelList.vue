@@ -5,20 +5,28 @@ import CrownIcon from './CrownIcon.vue'
 import { useGame } from '../game/store'
 import { ratingFor } from '../game/rating'
 import { shortDate } from '../game/daily'
+import { levelConfig } from '../engine/progression'
+import { DIFFICULTIES } from '../engine/types'
 
 const props = defineProps<{ open: boolean }>()
 const emit = defineEmits<{ close: [] }>()
 const game = useGame()
-const grid = ref<HTMLElement | null>(null)
+const list = ref<HTMLElement | null>(null)
 
 const levels = computed(() => {
   const current = game.progressLevel.value
   return Array.from({ length: current }, (_, i) => {
     const n = i + 1
     const record = game.completedByLevel.value.get(n)
-    return { n, crowns: record ? ratingFor(record.mistakes, record.hints) : 0, current: n === current }
+    return { n, difficulty: levelConfig(n).difficulty, crowns: record ? ratingFor(record.mistakes, record.hints) : 0, current: n === current }
   })
 })
+/** Reached levels by difficulty, easiest first. The progression mixes difficulties, so a group's numbers can skip. */
+const groups = computed(() =>
+  DIFFICULTIES.map((difficulty, i) => ({ difficulty, rank: i + 1, levels: levels.value.filter((l) => l.difficulty === difficulty) })).filter(
+    (g) => g.levels.length > 0,
+  ),
+)
 const solved = computed(() => levels.value.filter((l) => l.crowns > 0))
 const perfect = computed(() => solved.value.filter((l) => l.crowns === 3).length)
 /** The level on the board right now (a replay, or the progression level). */
@@ -43,7 +51,7 @@ watch(
   async (open) => {
     if (!open) return
     await nextTick()
-    grid.value?.querySelector('.is-current')?.scrollIntoView({ block: 'center' })
+    list.value?.querySelector('.is-current')?.scrollIntoView({ block: 'center' })
   },
 )
 
@@ -56,46 +64,57 @@ function choose(n: number) {
 
 <template>
   <SheetDialog :open="open" title="Levels" @close="emit('close')">
-    <component
-      :is="daily.record ? 'div' : 'button'"
-      class="daily"
-      :class="{ solved: daily.record }"
-      data-testid="daily-card"
-      v-bind="daily.record ? {} : { type: 'button', 'data-sound': 'none', onClick: playDaily }"
-    >
-      <span class="daily-text">
-        <span class="daily-title">Today's puzzle</span>
-        <span class="daily-sub">{{ shortDate(daily.date) }} · {{ daily.size }}×{{ daily.size }} · {{ DIFFICULTY_LABELS[daily.difficulty] }}</span>
-      </span>
-      <span v-if="daily.record" class="daily-result" :aria-label="`Solved in ${dailyTime}, ${dailyCrowns} of 3 crowns`">
-        <span class="crowns" aria-hidden="true"><CrownIcon v-for="i in 3" :key="i" class="mini" :class="{ lost: i > dailyCrowns }" /></span>
-        <span class="daily-time" aria-hidden="true">{{ dailyTime }}</span>
-      </span>
-      <span v-else class="daily-action">{{ daily.playing ? 'Playing' : daily.started ? 'Continue' : 'Play' }}</span>
-    </component>
+    <template #pinned>
+      <component
+        :is="daily.record ? 'div' : 'button'"
+        class="daily"
+        :class="{ solved: daily.record }"
+        data-testid="daily-card"
+        v-bind="daily.record ? {} : { type: 'button', 'data-sound': 'none', onClick: playDaily }"
+      >
+        <span class="daily-text">
+          <span class="daily-title">Today's puzzle</span>
+          <span class="daily-sub">{{ shortDate(daily.date) }} · {{ daily.size }}×{{ daily.size }} · {{ DIFFICULTY_LABELS[daily.difficulty] }}</span>
+        </span>
+        <span v-if="daily.record" class="daily-result" :aria-label="`Solved in ${dailyTime}, ${dailyCrowns} of 3 crowns`">
+          <span class="crowns" aria-hidden="true"><CrownIcon v-for="i in 3" :key="i" class="mini" :class="{ lost: i > dailyCrowns }" /></span>
+          <span class="daily-time" aria-hidden="true">{{ dailyTime }}</span>
+        </span>
+        <span v-else class="daily-action">{{ daily.playing ? 'Playing' : daily.started ? 'Continue' : 'Play' }}</span>
+      </component>
+    </template>
 
     <p class="summary">
       {{ solved.length }} solved · {{ perfect }} with all three crowns. Replay any level to earn more crowns.
     </p>
-    <ol ref="grid" class="grid">
-      <li v-for="l in levels" :key="l.n">
-        <button
-          type="button"
-          class="level"
-          :class="{ 'is-current': l.current, 'is-playing': l.n === playing }"
-          :aria-label="l.current ? `Level ${l.n}, current level` : `Level ${l.n}, ${l.crowns} of 3 crowns, replay`"
-          :data-level="l.n"
-          data-sound="none"
-          @click="choose(l.n)"
-        >
-          <span class="num">{{ l.n }}</span>
-          <span v-if="l.current" class="now">Now</span>
-          <span v-else class="crowns" aria-hidden="true">
-            <CrownIcon v-for="i in 3" :key="i" class="mini" :class="{ lost: i > l.crowns }" />
-          </span>
-        </button>
-      </li>
-    </ol>
+    <div ref="list">
+      <section v-for="g in groups" :key="g.difficulty" class="group" :aria-labelledby="`group-${g.difficulty}`">
+        <h3 :id="`group-${g.difficulty}`" class="group-head">
+          <span class="dots" aria-hidden="true"><span v-for="i in 5" :key="i" class="dot" :class="{ on: i <= g.rank }" /></span>
+          {{ DIFFICULTY_LABELS[g.difficulty] }}
+          <span class="group-count">{{ g.levels.length }} {{ g.levels.length === 1 ? 'level' : 'levels' }}</span>
+        </h3>
+        <ol class="grid">
+          <li v-for="l in g.levels" :key="l.n">
+            <button
+              type="button"
+              class="level"
+              :class="{ 'is-current': l.current, 'is-playing': l.n === playing }"
+              :aria-label="l.current ? `Level ${l.n}, current level` : `Level ${l.n}, ${l.crowns} of 3 crowns, replay`"
+              :data-level="l.n"
+              data-sound="none"
+              @click="choose(l.n)"
+            >
+              <span class="num">{{ l.n }}</span>
+              <span v-if="l.current" class="now">Now</span>
+              <span v-else class="crowns" aria-hidden="true">
+                <CrownIcon v-for="i in 3" :key="i" class="mini" :class="{ lost: i > l.crowns }" />
+              </span>
+            </button>
+          </li>
+        </ol>
+      </section>
+    </div>
   </SheetDialog>
 </template>
 
@@ -108,7 +127,7 @@ function choose(n: number) {
   align-items: center;
   justify-content: space-between;
   gap: 12px;
-  margin: 4px 0 16px;
+  margin: 4px 0 12px;
   padding: 14px 16px;
   border-radius: 18px;
   background: linear-gradient(180deg, var(--gold-soft-top), var(--gold-soft-bottom));
@@ -156,10 +175,51 @@ button.daily:active {
   color: var(--ink-soft);
 }
 .summary {
-  margin: 0 0 14px;
+  margin: 12px 0 14px;
   font-size: 0.88rem;
   color: var(--ink-soft);
   line-height: 1.4;
+}
+/* Sticks just below the sheet's pinned top while its group scrolls past; the next group's head pushes it up. */
+.group-head {
+  position: sticky;
+  top: var(--pinned-h, 0);
+  /* Above the tiles (dimmed crowns form their own layers), below the sheet's top. */
+  z-index: 1;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0 -22px;
+  padding: 10px 22px 8px;
+  background: var(--surface);
+  font-size: 0.72rem;
+  font-weight: 700;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  color: var(--ink-soft);
+}
+.group + .group {
+  margin-top: 10px;
+}
+.group-count {
+  margin-left: auto;
+  letter-spacing: 0.04em;
+  text-transform: none;
+  font-weight: 600;
+  color: var(--ink-faint);
+}
+.dots {
+  display: flex;
+  gap: 3px;
+}
+.dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--line);
+}
+.dot.on {
+  background: var(--gold);
 }
 .grid {
   list-style: none;
