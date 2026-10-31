@@ -111,7 +111,7 @@ The label (`difficulty.ts`) comes from the hardest technique needed and how ofte
 
 This is a documented approximation of human difficulty. It ignores how *visible* a deduction is (a neighborhood step on a 2-cell region is easier to spot than on a sprawling one). New techniques slot into `FINDERS` in `logic.ts`, and thresholds were tuned with `npm run bench`.
 
-**Progression** (`progression.ts`): 5×5 intro → 6×6 intro → 6/7 easy → 7×7 medium → 8×8 medium → 8×8 hard / 9×9 medium → 9×9 hard with expert every fifth level → from level 60 a repeating mix of 9×9 and 10×10 hard/expert. Each stage cycles a short pattern with breather levels. Level seeds are `mixSeed(salt, level)`, so level *n* is the same puzzle for everyone.
+**Progression** (`progression.ts`): 5×5 intro → 6×6 intro → 6/7 easy → 7×7 medium → 8×8 medium → 8×8 hard / 9×9 medium → 9×9 hard with expert every fifth level → from level 60 a mix of 9×9 and 10×10 hard/expert → from level 100 four expert levels in five → from level 150 expert throughout, mostly 10×10, with one hard breather in six, repeating forever. Each stage cycles a short pattern with breather levels. Boards stop at 10×10 because an 11×11 expert puzzle takes about ten times longer to generate (median 0.5 s, up to 3 s on a fast laptop), too slow for cold loads on a phone. Level seeds are `mixSeed(salt, level)`, so level *n* is the same puzzle for everyone.
 
 ## Hints
 

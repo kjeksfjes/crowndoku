@@ -32,6 +32,10 @@ const STAGES: Stage[] = [
   { from: 30, pattern: [[8, 'hard'], [9, 'medium'], [8, 'hard']] },
   { from: 40, pattern: [[9, 'hard'], [9, 'hard'], [9, 'medium'], [9, 'hard'], [9, 'expert']] },
   { from: 60, pattern: [[9, 'hard'], [9, 'expert'], [10, 'hard'], [9, 'hard'], [10, 'expert']] },
+  { from: 100, pattern: [[10, 'expert'], [9, 'expert'], [10, 'expert'], [9, 'hard'], [10, 'expert']] },
+  // Expert from here on, but for one hard breather in six. Boards stop at
+  // 10×10: an 11×11 expert puzzle takes about ten times longer to generate.
+  { from: 150, pattern: [[10, 'expert'], [10, 'expert'], [9, 'expert'], [10, 'expert'], [10, 'expert'], [10, 'hard']] },
 ]
 
 export function levelConfig(level: number): LevelConfig {
