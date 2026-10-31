@@ -28,7 +28,7 @@ const tile = (name: string) => ({ background: regionColor(PALETTE.findIndex((p) 
       </li>
     </ul>
     <p class="keys">On a keyboard: arrows move, <kbd>Space</kbd> marks, <kbd>Enter</kbd> places a crown, <kbd>Ctrl</kbd>+<kbd>Z</kbd> undoes, <kbd>H</kbd> asks for a hint.</p>
-    <button type="button" class="btn btn-gold start" @click="emit('close')">{{ firstTime ? "Let's play" : 'Back to the puzzle' }}</button>
+    <button type="button" class="btn btn-gold start" data-sound="none" @click="emit('close')">{{ firstTime ? "Let's play" : 'Back to the puzzle' }}</button>
   </SheetDialog>
 </template>
 

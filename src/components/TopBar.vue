@@ -28,7 +28,7 @@ const rank = computed(() => (props.difficulty ? DIFFICULTIES.indexOf(props.diffi
 
 <template>
   <header class="topbar">
-    <button type="button" class="level" :aria-label="`Levels. ${eyebrow} ${title}`" @click="$emit('levels')">
+    <button type="button" class="level" :aria-label="`Levels. ${eyebrow} ${title}`" data-sound="none" @click="$emit('levels')">
       <span class="eyebrow">{{ eyebrow }}</span>
       <span class="level-row">
         <span class="level-num" data-testid="level">{{ title }}</span>

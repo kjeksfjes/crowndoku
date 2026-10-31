@@ -4,6 +4,7 @@ import SheetDialog from './SheetDialog.vue'
 import { settings } from '../game/store'
 import { THEME_PREFS } from '../game/persistence'
 import { hapticsSupported, switchHapticsSupported } from '../game/haptics'
+import { sound } from '../game/audio'
 
 const props = defineProps<{ open: boolean; puzzleId: string | null; solved: number }>()
 const emit = defineEmits<{ close: []; reset: []; howTo: [] }>()
@@ -16,6 +17,9 @@ watch(
   () => props.open,
   () => (confirmReset.value = false),
 )
+
+/** A cross tock at the new volume, a tick after the setting has applied. */
+const previewVolume = () => setTimeout(() => sound.play('cross'))
 
 function doReset() {
   confirmReset.value = false
@@ -44,6 +48,7 @@ function doReset() {
           class="slider"
           :disabled="!settings.sound"
           :style="{ '--fill': `${settings.volume * 100}%` }"
+          @change="previewVolume"
         />
       </label>
       <label class="row">
@@ -94,7 +99,7 @@ function doReset() {
     </div>
 
     <div class="group">
-      <button type="button" class="row row-button" @click="emit('howTo')">
+      <button type="button" class="row row-button" data-sound="none" @click="emit('howTo')">
         <span class="row-title">How to play</span>
         <span aria-hidden="true" class="chev">›</span>
       </button>
@@ -109,7 +114,7 @@ function doReset() {
         </span>
         <span class="confirm-actions">
           <button type="button" class="btn btn-quiet small" @click="confirmReset = false">Cancel</button>
-          <button type="button" class="btn btn-danger small" data-testid="confirm-reset" @click="doReset">Clear</button>
+          <button type="button" class="btn btn-danger small" data-testid="confirm-reset" data-sound="none" @click="doReset">Clear</button>
         </span>
       </div>
     </div>

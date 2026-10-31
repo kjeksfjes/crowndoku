@@ -7,15 +7,15 @@ defineEmits<{ undo: []; hint: []; settings: [] }>()
 
 <template>
   <nav class="controls" aria-label="Game controls">
-    <button class="control" type="button" :disabled="!canUndo || disabled" aria-keyshortcuts="Control+Z" @click="$emit('undo')">
+    <button class="control" type="button" :disabled="!canUndo || disabled" aria-keyshortcuts="Control+Z" data-sound="none" @click="$emit('undo')">
       <span class="chip"><AppIcon name="undo" /></span>
       <span class="label">Undo</span>
     </button>
-    <button class="control" type="button" :disabled="disabled" aria-keyshortcuts="H" @click="$emit('hint')">
+    <button class="control" type="button" :disabled="disabled" aria-keyshortcuts="H" data-sound="none" @click="$emit('hint')">
       <span class="chip chip-gold"><AppIcon name="hint" /></span>
       <span class="label">Hint</span>
     </button>
-    <button class="control" type="button" @click="$emit('settings')">
+    <button class="control" type="button" data-sound="none" @click="$emit('settings')">
       <span class="chip"><AppIcon name="settings" /></span>
       <span class="label">Settings</span>
     </button>

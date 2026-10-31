@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { onMounted, ref, watch } from 'vue'
 import AppIcon from './AppIcon.vue'
+import { sound } from '../game/audio'
 
 /** Native <dialog>: a bottom sheet on phones, a centred card on wider screens. */
 const props = defineProps<{ open: boolean; title: string }>()
@@ -10,8 +11,17 @@ const el = ref<HTMLDialogElement | null>(null)
 function sync() {
   const d = el.value
   if (!d) return
-  if (props.open && !d.open) d.showModal()
+  if (props.open && !d.open) {
+    d.showModal()
+    sound.play('open')
+  }
   if (!props.open && d.open) d.close()
+}
+
+/** However the sheet closed (button, backdrop, Escape, or the parent). */
+function onClose() {
+  sound.play('close')
+  emit('close')
 }
 onMounted(sync)
 watch(() => props.open, sync)
@@ -22,11 +32,11 @@ function onBackdrop(e: MouseEvent) {
 </script>
 
 <template>
-  <dialog ref="el" class="sheet" :aria-label="title" @close="emit('close')" @click="onBackdrop">
+  <dialog ref="el" class="sheet" :aria-label="title" @close="onClose" @click="onBackdrop">
     <div class="sheet-body">
       <header class="sheet-head">
         <h2 tabindex="-1" autofocus>{{ title }}</h2>
-        <button type="button" class="close" aria-label="Close" @click="emit('close')">
+        <button type="button" class="close" aria-label="Close" data-sound="none" @click="emit('close')">
           <AppIcon name="close" />
         </button>
       </header>

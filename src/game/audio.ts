@@ -11,7 +11,26 @@
  * Every sound is a few oscillators or a burst of noise with short envelopes.
  */
 
-export type SoundName = 'cross' | 'drag' | 'erase' | 'dragErase' | 'crown' | 'miss' | 'undo' | 'hint' | 'region' | 'complete' | 'rate'
+export type SoundName =
+  | 'cross'
+  | 'drag'
+  | 'erase'
+  | 'dragErase'
+  | 'crown'
+  | 'miss'
+  | 'locked'
+  | 'undo'
+  | 'hint'
+  | 'region'
+  | 'complete'
+  | 'rate'
+  // Controls outside the board: quieter, from the same wood and felt.
+  | 'tap'
+  | 'toggleOn'
+  | 'toggleOff'
+  | 'open'
+  | 'close'
+  | 'confirm'
 
 /** Minimum gap between drag ticks, so fast swipes don't turn into a buzz. */
 const DRAG_TICK_MS = 55
@@ -227,6 +246,9 @@ class SoundEngine {
         this.tone(t, 'sine', 150, 120, 0.22, 0.16, 500, 0.003)
         this.tone(t, 'triangle', 225, 190, 0.05, 0.1, 450, 0.003)
         return this.noise(t, 0.03, 0.05, 500)
+      case 'locked':
+        // A dull knock: the cell won't change.
+        return this.thock(t, 130, 0.08)
       case 'undo':
         // A soft reversed whoosh: muffled noise swelling in, then cut.
         return this.noise(t, 0.12, 0.06, 700, { to: 1800, attack: 0.09 })
@@ -239,6 +261,25 @@ class SoundEngine {
         // A warm C major chord (C3 C4 E4 G4) that fades in and darkens.
         for (const f of [130.8, 261.6, 329.6, 392]) this.pad(t, f, f < 200 ? 0.05 : 0.06, 1.8)
         return
+      case 'tap':
+        // A barely-there tock for buttons.
+        return this.tick(t, 520, 400, 0.07)
+      case 'toggleOn':
+        // Two soft tocks, low then high: something clicking into place.
+        this.tick(t, 420, 340, 0.06)
+        return this.tick(t + 0.045, 620, 500, 0.06)
+      case 'toggleOff':
+        this.tick(t, 620, 500, 0.06)
+        return this.tick(t + 0.045, 420, 340, 0.06)
+      case 'open':
+        // A soft breath in, like a sheet sliding up.
+        return this.noise(t, 0.22, 0.03, 350, { to: 1100, attack: 0.08 })
+      case 'close':
+        return this.noise(t, 0.16, 0.025, 1100, { to: 350, attack: 0.01 })
+      case 'confirm':
+        // A tock with a quiet mallet note under it.
+        this.tick(t, 520, 400, 0.06)
+        return this.mallet(t, 392, 0.06, 0.45)
     }
   }
 

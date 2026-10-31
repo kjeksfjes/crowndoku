@@ -121,7 +121,7 @@ One versioned JSON document in `localStorage` holds settings, the current level,
 
 ## Sound
 
-Every effect is synthesised with the Web Audio API in a wood-and-felt palette: a soft tock for crosses (quieter and rate-limited while dragging), a wooden knock with a warm mallet note for a correct crown, a muted low thud for a miss, a soft reversed whoosh for undo, a quiet low note per region resolving into a warm chord for completion, and a rising mallet note per crown as it lands on the card. Mallet notes darken as they fade and run through a small, soft room. The audio context starts on the first user gesture. Volume and mute are saved, and haptics (Vibration API) are used where available.
+Every effect is synthesised with the Web Audio API in a wood-and-felt palette: a soft tock for crosses (quieter and rate-limited while dragging), a wooden knock with a warm mallet note for a correct crown, a muted low thud for a miss, a soft reversed whoosh for undo, a quiet low note per region resolving into a warm chord for completion, and a rising mallet note per crown as it lands on the card. Mallet notes darken as they fade and run through a small, soft room. Controls outside the board are quieter still: a tock for buttons, a two-tock click for switches, a soft breath as sheets open and close, a dull knock on a cell that can't change, and a preview at the new volume when the slider is released. The audio context starts on the first user gesture. Volume and mute are saved, and haptics (Vibration API) are used where available.
 
 ## Known limitations
 

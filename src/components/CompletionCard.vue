@@ -193,7 +193,7 @@ onBeforeUnmount(() => {
           <dd>{{ record.hints }}</dd>
         </div>
       </dl>
-      <button ref="button" type="button" class="btn btn-gold next" data-testid="next-level" @click="onNext">
+      <button ref="button" type="button" class="btn btn-gold next" data-testid="next-level" data-sound="confirm" @click="onNext">
         {{ mode === 'progression' ? 'Next level' : `Back to level ${next.level}` }}
       </button>
       <p class="upnext">Level {{ next.level }} · {{ next.size }}×{{ next.size }} · {{ LABELS[next.difficulty] }}</p>

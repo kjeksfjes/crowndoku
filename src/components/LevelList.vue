@@ -53,6 +53,7 @@ function choose(n: number) {
           :class="{ 'is-current': l.current, 'is-playing': l.n === playing }"
           :aria-label="l.current ? `Level ${l.n}, current level` : `Level ${l.n}, ${l.crowns} of 3 crowns, replay`"
           :data-level="l.n"
+          data-sound="none"
           @click="choose(l.n)"
         >
           <span class="num">{{ l.n }}</span>

@@ -88,6 +88,23 @@ const AUDITION: { label: string; play: () => void }[] = [
     },
   },
   { label: 'Award', play: () => [0, 1, 2].forEach((i) => after(win.awardAt(i) - win.awardAt(0), () => sound.play('rate', i))) },
+  { label: 'Locked', play: () => sound.play('locked') },
+  { label: 'Tap', play: () => sound.play('tap') },
+  {
+    label: 'Toggle',
+    play: () => {
+      sound.play('toggleOn')
+      after(500, () => sound.play('toggleOff'))
+    },
+  },
+  {
+    label: 'Sheet',
+    play: () => {
+      sound.play('open')
+      after(600, () => sound.play('close'))
+    },
+  },
+  { label: 'Confirm', play: () => sound.play('confirm') },
 ]
 
 function audition(play: () => void) {
@@ -120,7 +137,7 @@ const reroll = () => (seed.value = Math.floor(Math.random() * 2 ** 31))
     </div>
 
     <div class="line auditions">
-      <button v-for="a in AUDITION" :key="a.label" type="button" class="btn btn-quiet small" @click="audition(a.play)">{{ a.label }}</button>
+      <button v-for="a in AUDITION" :key="a.label" type="button" class="btn btn-quiet small" data-sound="none" @click="audition(a.play)">{{ a.label }}</button>
     </div>
 
     <fieldset class="line sound">

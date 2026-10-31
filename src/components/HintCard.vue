@@ -17,7 +17,7 @@ const applyLabel = () => {
     <p class="hint-text">{{ hint.message }}</p>
     <div class="hint-actions">
       <button type="button" class="btn btn-quiet" @click="$emit('dismiss')">Got it</button>
-      <button v-if="applyLabel()" type="button" class="btn btn-gold" @click="$emit('apply')">{{ applyLabel() }}</button>
+      <button v-if="applyLabel()" type="button" class="btn btn-gold" data-sound="none" @click="$emit('apply')">{{ applyLabel() }}</button>
     </div>
   </section>
 </template>

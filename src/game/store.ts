@@ -185,8 +185,9 @@ function flashError(cell: number) {
   }, ERROR_FLASH_MS)
 }
 
-/** An attempt to change a settled cell: a nudge on a miss, a plain note on a crown. */
+/** An attempt to change a settled cell: a dull knock, with a nudge on a miss. */
 function lockedFeedback(s: GameSession, cell: number) {
+  play('locked')
   if (s.state.marks[cell] === MISS) {
     flashError(cell)
     announce("A miss can't be removed.")
