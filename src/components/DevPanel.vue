@@ -5,6 +5,7 @@ import { useGame } from '../game/store'
 import { DIFFICULTIES, type Difficulty, type Technique } from '../engine/types'
 import { MAX_SIZE, MIN_SIZE } from '../engine/generator'
 import { sound, type DragSoundStyle } from '../game/audio'
+import { finaleTimeline } from '../game/finale'
 
 const emit = defineEmits<{ close: [] }>()
 const game = useGame()
@@ -69,9 +70,29 @@ let audioTimer: ReturnType<typeof setInterval> | undefined
 onMounted(() => (audioTimer = setInterval(() => (audio.value = sound.debugInfo()), 500)))
 onBeforeUnmount(() => clearInterval(audioTimer))
 
-function testSound() {
+/** Each sound on its own, and the win and award runs at their real timing (a 6-region board). */
+const win = finaleTimeline(6)
+const after = (ms: number, play: () => void) => setTimeout(play, ms)
+const AUDITION: { label: string; play: () => void }[] = [
+  { label: 'Cross', play: () => sound.play('cross') },
+  { label: 'Erase', play: () => sound.play('erase') },
+  { label: 'Crown', play: () => sound.play('crown') },
+  { label: 'Miss', play: () => sound.play('miss') },
+  { label: 'Undo', play: () => sound.play('undo') },
+  { label: 'Hint', play: () => sound.play('hint') },
+  {
+    label: 'Win',
+    play: () => {
+      for (let k = 0; k < 6; k++) after(win.regionAt(k) - win.regionAt(0), () => sound.play('region'))
+      after(win.chordAt - win.regionAt(0), () => sound.play('complete'))
+    },
+  },
+  { label: 'Award', play: () => [0, 1, 2].forEach((i) => after(win.awardAt(i) - win.awardAt(0), () => sound.play('rate', i))) },
+]
+
+function audition(play: () => void) {
   sound.unlock()
-  sound.play('crown')
+  play()
   audio.value = sound.debugInfo()
 }
 
@@ -96,7 +117,10 @@ const reroll = () => (seed.value = Math.floor(Math.random() * 2 ** 31))
       <span class="info" data-testid="audio-info">
         audio {{ audio.state }} · contexts {{ audio.contexts }}<span v-if="audio.lastRebuild"> · last: {{ audio.lastRebuild }}</span>
       </span>
-      <button type="button" class="btn btn-quiet small" @click="testSound">Test sound</button>
+    </div>
+
+    <div class="line auditions">
+      <button v-for="a in AUDITION" :key="a.label" type="button" class="btn btn-quiet small" @click="audition(a.play)">{{ a.label }}</button>
     </div>
 
     <fieldset class="line sound">
@@ -182,7 +206,7 @@ label {
   align-items: center;
   gap: 8px;
 }
-input,
+input:not([type='radio']),
 select {
   font: inherit;
   font-size: 0.9rem;
@@ -193,7 +217,7 @@ select {
   color: var(--ink);
   min-width: 0;
 }
-.line input {
+.line input:not([type='radio']) {
   width: 6rem;
 }
 .seed {
@@ -225,6 +249,13 @@ select {
   gap: 6px;
   font-weight: 600;
   color: var(--ink);
+}
+.sound input {
+  margin: 0;
+  accent-color: var(--gold);
+}
+.auditions {
+  gap: 6px;
 }
 .seed-row {
   display: flex;

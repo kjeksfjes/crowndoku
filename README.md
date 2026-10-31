@@ -121,7 +121,7 @@ One versioned JSON document in `localStorage` holds settings, the current level,
 
 ## Sound
 
-Every effect is synthesised with the Web Audio API: a filtered tick for crosses, a rate-limited softer tick while dragging, a two-note bell chime for a correct crown, a muted falling tone for a miss, a soft pop for undo, a bell note per region resolving into a soft chord for completion, and one chime per crown as it lands on the card. Chimes run through a short, dark echo. The audio context starts on the first user gesture. Volume and mute are saved, and haptics (Vibration API) are used where available.
+Every effect is synthesised with the Web Audio API in a wood-and-felt palette: a soft tock for crosses (quieter and rate-limited while dragging), a wooden knock with a warm mallet note for a correct crown, a muted low thud for a miss, a soft reversed whoosh for undo, a quiet low note per region resolving into a warm chord for completion, and a rising mallet note per crown as it lands on the card. Mallet notes darken as they fade and run through a small, soft room. The audio context starts on the first user gesture. Volume and mute are saved, and haptics (Vibration API) are used where available.
 
 ## Known limitations
 

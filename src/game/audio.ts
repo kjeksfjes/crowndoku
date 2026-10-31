@@ -4,8 +4,11 @@
  * The AudioContext is created lazily from a user gesture via `unlock()`,
  * which keeps browsers' autoplay policies happy. iOS Safari can suspend or
  * "interrupt" it (app switch, lock screen, calls, route changes) and does not
- * always let it resume, so the engine rebuilds the context instead. Every sound is a
- * few oscillators with short envelopes; chimes run through a soft echo bus.
+ * always let it resume, so the engine rebuilds the context instead.
+ *
+ * The palette is wood and felt: soft tocks for marks, a wooden knock for
+ * pieces, and low mallet notes that darken as they fade, through a small room.
+ * Every sound is a few oscillators or a burst of noise with short envelopes.
  */
 
 export type SoundName = 'cross' | 'drag' | 'erase' | 'dragErase' | 'crown' | 'miss' | 'undo' | 'hint' | 'region' | 'complete' | 'rate'
@@ -38,8 +41,12 @@ interface Tick {
   to: number
   gain: number
 }
-const CROSS_TICK: Tick = { from: 1750, to: 1150, gain: 0.16 }
-const ERASE_TICK: Tick = { from: 1150, to: 800, gain: 0.12 }
+const TICKS: Record<'cross' | 'erase' | 'drag' | 'dragErase', Tick> = {
+  cross: { from: 950, to: 640, gain: 0.2 },
+  erase: { from: 760, to: 520, gain: 0.16 },
+  drag: { from: 900, to: 620, gain: 0.12 },
+  dragErase: { from: 720, to: 500, gain: 0.1 },
+}
 
 const semitones = (st: number) => 2 ** (st / 12)
 const decibels = (db: number) => 10 ** (db / 20)
@@ -50,7 +57,9 @@ type Wave = OscillatorType
 class SoundEngine {
   private ctx: AudioContext | null = null
   private master: GainNode | null = null
-  private echo: GainNode | null = null
+  private room: GainNode | null = null
+  /** A second of white noise, shared by every noisy sound. */
+  private noiseBuffer: AudioBuffer | null = null
   private lastDragTick = 0
   private lastPitchSt = 0
   private dragStep = 0
@@ -98,7 +107,8 @@ class SoundEngine {
     this.master = this.ctx.createGain()
     this.master.gain.value = this.masterLevel()
     this.master.connect(this.ctx.destination)
-    this.echo = this.buildEcho(this.ctx, this.master)
+    this.room = this.buildRoom(this.ctx, this.master)
+    this.noiseBuffer = this.buildNoise(this.ctx)
     this.contextsCreated++
     this.lastRebuild = reason
     if (this.ctx.state !== 'running') void this.ctx.resume()
@@ -113,22 +123,32 @@ class SoundEngine {
     }
   }
 
-  private buildEcho(ctx: AudioContext, out: AudioNode): GainNode {
+  /** A small, soft room: a short burst of smoothed, decaying noise as the impulse. */
+  private buildRoom(ctx: AudioContext, out: AudioNode): GainNode {
     const input = ctx.createGain()
-    input.gain.value = 0.22
-    const delay = ctx.createDelay(1)
-    delay.delayTime.value = 0.11
-    const feedback = ctx.createGain()
-    feedback.gain.value = 0.28
-    const tone = ctx.createBiquadFilter()
-    tone.type = 'lowpass'
-    tone.frequency.value = 2600
-    input.connect(delay)
-    delay.connect(tone)
-    tone.connect(feedback)
-    feedback.connect(delay)
-    tone.connect(out)
+    input.gain.value = 0.14
+    const len = Math.floor(ctx.sampleRate * 0.4)
+    const ir = ctx.createBuffer(2, len, ctx.sampleRate)
+    for (let ch = 0; ch < 2; ch++) {
+      const data = ir.getChannelData(ch)
+      let smooth = 0
+      for (let i = 0; i < len; i++) {
+        // One-pole lowpass, so the room sounds soft rather than hissy.
+        smooth += 0.25 * (Math.random() * 2 - 1 - smooth)
+        data[i] = smooth * (1 - i / len) ** 3
+      }
+    }
+    const reverb = ctx.createConvolver()
+    reverb.buffer = ir
+    input.connect(reverb).connect(out)
     return input
+  }
+
+  private buildNoise(ctx: AudioContext): AudioBuffer {
+    const buffer = ctx.createBuffer(1, ctx.sampleRate, ctx.sampleRate)
+    const data = buffer.getChannelData(0)
+    for (let i = 0; i < data.length; i++) data[i] = Math.random() * 2 - 1
+    return buffer
   }
 
   /**
@@ -176,10 +196,10 @@ class SoundEngine {
     const t = this.ctx.currentTime + 0.005
     switch (name) {
       case 'cross':
-        this.lastTap = this.randomTick(t, CROSS_TICK)
+        this.lastTap = this.randomTick(t, TICKS.cross)
         return
       case 'erase':
-        this.lastTap = this.randomTick(t, ERASE_TICK)
+        this.lastTap = this.randomTick(t, TICKS.erase)
         return
       case 'drag':
       case 'dragErase': {
@@ -187,61 +207,120 @@ class SoundEngine {
         if (now - this.lastDragTick < DRAG_TICK_MS) return
         this.lastDragTick = now
         if (this.dragStyle === 'scale') {
-          return name === 'drag' ? this.scaleTick(t, CROSS_TICK, 1) : this.scaleTick(t, ERASE_TICK, -1)
+          return name === 'drag' ? this.scaleTick(t, TICKS.cross, 1) : this.scaleTick(t, TICKS.erase, -1)
         }
-        this.randomTick(t, name === 'drag' ? { from: 1600, to: 1100, gain: 0.09 } : { from: 1100, to: 780, gain: 0.08 })
+        this.randomTick(t, TICKS[name])
         return
       }
       case 'crown':
-        this.bell(t, 880, 0.2, 0.55)
-        this.bell(t + 0.085, 1318.5, 0.18, 0.75)
-        return
+        // A piece set down on the board, with one warm note.
+        this.thock(t, 240, 0.14)
+        return this.mallet(t + 0.008, 440, 0.15, 0.5)
       case 'rate': {
-        // C6 E6 G6 for the first, second and third crown.
-        const notes = [1046.5, 1318.5, 1568]
-        this.bell(t, notes[Math.min(step, notes.length - 1)], 0.17, 0.9)
-        return
+        // C5 E5 G5 for the first, second and third crown, each landing with a soft thump.
+        const notes = [523.25, 659.3, 784]
+        this.thock(t, 170, 0.1)
+        return this.mallet(t, notes[Math.min(step, notes.length - 1)], 0.14, 0.7)
       }
       case 'miss':
-        this.tone(t, 'triangle', 392, 247, 0.17, 0.2, 1100)
-        this.tone(t + 0.02, 'sine', 196, 147, 0.1, 0.22, 700)
-        return
+        // A muted thud: low, dull and short.
+        this.tone(t, 'sine', 150, 120, 0.22, 0.16, 500, 0.003)
+        this.tone(t, 'triangle', 225, 190, 0.05, 0.1, 450, 0.003)
+        return this.noise(t, 0.03, 0.05, 500)
       case 'undo':
-        return this.tone(t, 'sine', 540, 300, 0.13, 0.09, 3000)
+        // A soft reversed whoosh: muffled noise swelling in, then cut.
+        return this.noise(t, 0.12, 0.06, 700, { to: 1800, attack: 0.09 })
       case 'hint':
-        this.bell(t, 659.3, 0.09, 0.4)
-        this.bell(t + 0.07, 987.8, 0.08, 0.5)
-        return
+        return this.mallet(t, 659.3, 0.08, 0.6, 0.02)
       case 'region':
-        // C6, the root of the chord that follows.
-        return this.bell(t, 1046.5, 0.13, 0.7)
-      case 'complete': {
-        // A soft C major chord with a high C on top.
-        for (const f of [523.25, 659.3, 784]) this.tone(t, 'sine', f, f, 0.07, 1.6, 4000, 0.05)
-        this.bell(t + 0.02, 2093, 0.1, 1.2)
+        // A quiet low note under the region's sheen.
+        return this.mallet(t, 261.6, 0.06, 0.6, 0.015)
+      case 'complete':
+        // A warm C major chord (C3 C4 E4 G4) that fades in and darkens.
+        for (const f of [130.8, 261.6, 329.6, 392]) this.pad(t, f, f < 200 ? 0.05 : 0.06, 1.8)
         return
-      }
     }
   }
 
-  /** Soft, tactile click: a quick pitch drop plus a breath of filtered noise. */
+  /** Gain that fades in over `attack` and dies away by `dur`. */
+  private envelope(t: number, gain: number, attack: number, dur: number): GainNode {
+    const g = this.ctx!.createGain()
+    g.gain.setValueAtTime(0, t)
+    g.gain.linearRampToValueAtTime(gain, t + attack)
+    g.gain.exponentialRampToValueAtTime(0.0001, t + dur)
+    return g
+  }
+
+  /** A soft tock: a short sine knock and a muffled breath, nothing bright. */
   private tick(t: number, from: number, to: number, gain: number) {
-    this.tone(t, 'triangle', from, to, gain, 0.045, 5000)
+    this.tone(t, 'sine', from, to, gain, 0.03, 2400, 0.002)
+    this.noise(t, 0.016, gain * 0.25, 1600)
+  }
+
+  /** Felt mallet on a wooden bar: a round note with a brief woody knock, darkening as it fades. */
+  private mallet(t: number, freq: number, gain: number, dur: number, attack = 0.01) {
     const ctx = this.ctx!
-    const len = Math.floor(ctx.sampleRate * 0.02)
-    const buffer = ctx.createBuffer(1, len, ctx.sampleRate)
-    const data = buffer.getChannelData(0)
-    for (let i = 0; i < len; i++) data[i] = (Math.random() * 2 - 1) * (1 - i / len)
+    const filter = ctx.createBiquadFilter()
+    filter.type = 'lowpass'
+    filter.Q.value = 0.5
+    filter.frequency.setValueAtTime(Math.min(freq * 6, 5000), t)
+    filter.frequency.exponentialRampToValueAtTime(freq * 1.5, t + dur * 0.7)
+    const g = this.envelope(t, gain, attack, dur)
+    filter.connect(g)
+    g.connect(this.master!)
+    g.connect(this.room!)
+    const body = ctx.createOscillator()
+    body.frequency.value = freq
+    body.connect(filter)
+    // A marimba bar's first overtone sits near 4× the note; here it is only the strike.
+    const knock = ctx.createOscillator()
+    knock.frequency.value = freq * 3.98
+    const knockGain = this.envelope(t, 0.25, 0.002, 0.06)
+    knock.connect(knockGain).connect(filter)
+    for (const osc of [body, knock]) {
+      osc.start(t)
+      osc.stop(t + dur + 0.05)
+    }
+  }
+
+  /** A wooden knock: a short sine that drops in pitch, with a muffled click. */
+  private thock(t: number, freq: number, gain: number) {
+    this.tone(t, 'sine', freq * 1.7, freq, gain, 0.08, 1400, 0.002)
+    this.noise(t, 0.012, gain * 0.3, 1200)
+  }
+
+  /** A soft held note: a triangle that fades in and closes down as it fades out. */
+  private pad(t: number, freq: number, gain: number, dur: number) {
+    const ctx = this.ctx!
+    const osc = ctx.createOscillator()
+    osc.type = 'triangle'
+    osc.frequency.value = freq
+    const filter = ctx.createBiquadFilter()
+    filter.type = 'lowpass'
+    filter.frequency.setValueAtTime(1600, t)
+    filter.frequency.exponentialRampToValueAtTime(350, t + dur)
+    const g = this.envelope(t, gain, 0.08, dur)
+    osc.connect(filter).connect(g)
+    g.connect(this.master!)
+    g.connect(this.room!)
+    osc.start(t)
+    osc.stop(t + dur + 0.05)
+  }
+
+  /** Lowpassed noise; with `to`, the filter sweeps there over the sound. */
+  private noise(t: number, dur: number, gain: number, freq: number, { to, attack = 0.001 }: { to?: number; attack?: number } = {}) {
+    const ctx = this.ctx!
     const src = ctx.createBufferSource()
-    src.buffer = buffer
-    const band = ctx.createBiquadFilter()
-    band.type = 'bandpass'
-    band.frequency.value = 3200
-    band.Q.value = 1.2
-    const g = ctx.createGain()
-    g.gain.value = gain * 0.35
-    src.connect(band).connect(g).connect(this.master!)
-    src.start(t)
+    src.buffer = this.noiseBuffer
+    const filter = ctx.createBiquadFilter()
+    filter.type = 'lowpass'
+    filter.Q.value = 0.7
+    filter.frequency.setValueAtTime(freq, t)
+    if (to) filter.frequency.exponentialRampToValueAtTime(to, t + dur)
+    src.connect(filter).connect(this.envelope(t, gain, attack, dur)).connect(this.master!)
+    // A random start in the buffer, so overlapping noises don't line up.
+    src.start(t, Math.random() * 0.3)
+    src.stop(t + dur + 0.02)
   }
 
   private tone(t: number, wave: Wave, from: number, to: number, gain: number, dur: number, lowpass: number, attack = 0.004) {
@@ -260,32 +339,6 @@ class SoundEngine {
     osc.connect(filter).connect(g).connect(this.master!)
     osc.start(t)
     osc.stop(t + dur + 0.05)
-  }
-
-  /** Bell-like note: fundamental plus a quieter, slightly detuned overtone, sent to the echo. */
-  private bell(t: number, freq: number, gain: number, dur: number) {
-    const ctx = this.ctx!
-    const g = ctx.createGain()
-    g.gain.setValueAtTime(0, t)
-    g.gain.linearRampToValueAtTime(gain, t + 0.006)
-    g.gain.exponentialRampToValueAtTime(0.0001, t + dur)
-    g.connect(this.master!)
-    g.connect(this.echo!)
-    const partials: [number, number, Wave][] = [
-      [1, 1, 'sine'],
-      [2.001, 0.28, 'sine'],
-      [3.01, 0.08, 'triangle'],
-    ]
-    for (const [ratio, level, wave] of partials) {
-      const osc = ctx.createOscillator()
-      osc.type = wave
-      osc.frequency.value = freq * ratio
-      const pg = ctx.createGain()
-      pg.gain.value = level
-      osc.connect(pg).connect(g)
-      osc.start(t)
-      osc.stop(t + dur + 0.05)
-    }
   }
 }
 
