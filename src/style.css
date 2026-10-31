@@ -38,6 +38,8 @@
   --track: light-dark(#d9cfc1, oklch(0.42 0.015 70));
   --knob: light-dark(#fff, #f2ebe1);
   --backdrop: light-dark(rgba(58, 42, 28, 0.34), rgba(0, 0, 0, 0.55));
+  --scroll-thumb: light-dark(rgba(84, 60, 38, 0.22), rgba(255, 240, 220, 0.2));
+  --scroll-thumb-hover: light-dark(rgba(84, 60, 38, 0.38), rgba(255, 240, 220, 0.34));
   /* Top-edge light on raised things: strong on paper, a glint in the dark. */
   --highlight: light-dark(rgba(255, 255, 255, 0.45), rgba(255, 255, 255, 0.12));
   --highlight-strong: light-dark(rgba(255, 255, 255, 0.8), rgba(255, 255, 255, 0.06));

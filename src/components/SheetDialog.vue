@@ -57,7 +57,7 @@ function onBackdrop(e: MouseEvent) {
   color: var(--ink);
   border-radius: 28px 28px 0 0;
   box-shadow: var(--shadow-lg);
-  overflow: auto;
+  overflow: hidden;
 }
 .sheet[open] {
   animation: sheet-up 0.32s var(--ease-out);
@@ -70,8 +70,37 @@ function onBackdrop(e: MouseEvent) {
 .sheet[open]::backdrop {
   animation: fade 0.25s ease-out;
 }
+/* The body scrolls inside the sheet's rounded shape, with a slim scrollbar. */
 .sheet-body {
+  max-height: inherit;
+  overflow-y: auto;
+  overscroll-behavior: contain;
   padding: 20px 22px calc(22px + env(safe-area-inset-bottom));
+}
+/* Chrome and Safari: a thin pill on a clear track, inset from the edge and kept
+   clear of the rounded corners, like macOS. */
+.sheet-body::-webkit-scrollbar {
+  width: 14px;
+}
+.sheet-body::-webkit-scrollbar-track {
+  background: transparent;
+  margin-block: 24px;
+}
+.sheet-body::-webkit-scrollbar-thumb {
+  background: var(--scroll-thumb) padding-box;
+  border: 4px solid transparent;
+  border-radius: 999px;
+}
+.sheet-body::-webkit-scrollbar-thumb:hover {
+  background-color: var(--scroll-thumb-hover);
+}
+/* Firefox has no scrollbar pseudo-elements; the standard properties come closest.
+   (Chrome would let these override the pseudo-elements above, hence the guard.) */
+@supports not selector(::-webkit-scrollbar) {
+  .sheet-body {
+    scrollbar-width: thin;
+    scrollbar-color: var(--scroll-thumb) transparent;
+  }
 }
 .sheet-head {
   display: flex;
