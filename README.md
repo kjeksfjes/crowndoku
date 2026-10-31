@@ -17,7 +17,7 @@ npm run test:e2e     # Playwright: real gestures in desktop Chrome and Pixel 7 t
 npm run bench        # generator surveys in scripts/ (difficulty supply, long level runs)
 ```
 
-**Dev tools.** In `npm run dev`, Settings has a *Dev tools* section (it isn't in production builds). It shows the current puzzle's seed, requested vs. measured difficulty and technique counts. It can jump the progression to any level, or generate a custom puzzle by size, difficulty and seed. Custom puzzles run in a sandbox: they aren't saved, don't count as progress, and finishing one (or reloading) returns you to your level.
+**Dev tools.** In `npm run dev`, Settings has a *Dev tools* section (it isn't in production builds). It shows the current puzzle's seed, requested vs. measured difficulty and technique counts. It can jump the progression to any level, or generate a custom puzzle by size, difficulty and seed. Custom puzzles run in a sandbox: they aren't saved, don't count as progress, and finishing one (or reloading) returns you to your level. *Reset today's daily* makes the daily puzzle unsolved and unstarted again, and *Reset everything* clears all saved data and reloads, to see the game as a first-time player.
 
 Playwright uses the system Google Chrome (`channel: 'chrome'`) and starts its own dev server on port 5179.
 
@@ -38,6 +38,8 @@ The theme follows the device's light or dark appearance; **Settings → Appearan
 A crown is checked against the solution the instant it is placed, and either way the result is final. A correct crown stays for good. A wrong crown never stays on the board: it flashes red and leaves a permanent **miss**, a muted red ✕. No tap, drag, undo or restart removes either one. *Auto-cross* (on by default) shows every cell a correct crown rules out, over any cross you put there yourself, and those cells are settled too.
 
 **Crowns per level.** Every mistake and every hint is a slip. A solve earns 3 crowns with no slips, 2 with one or two, and 1 otherwise. The crowns still at stake show next to the level number. Solving a board plays a short win sequence: the marks clear, each region merges into one solid shape and lights up in turn with a note, and then the crowns you kept fly from the top bar into the completion card. Any tap or key skips to the end, and reduced motion starts there. Tap the level number to see every reached level with its crowns and replay any of them; a replay keeps your best result and never moves you back in the progression. A sheen sweeps across the region of each crown you place.
+
+**Daily puzzle.** Each calendar day (the player's local date) has one puzzle, found at the top of the levels sheet; a gold dot on the level number shows while it's unsolved. It takes the size and difficulty of the level five ahead of yours, with a seed from the date, so players at the same stage share it. Its game is saved apart from the progression and its puzzle is fixed once opened, so leaving, reloading or moving on a few levels doesn't change it. Solving it records its crowns and time for the day and returns you to your level; earlier days can't be played.
 
 ## Architecture
 

@@ -89,4 +89,16 @@ describe('persistence', () => {
     expect(data.settings.volume).toBe(DEFAULT_SETTINGS.volume)
     expect(data.active).toBeNull()
   })
+
+  it('keeps valid daily results and the day in progress, dropping malformed ones', () => {
+    const board = { ...saveOf(new GameSession(puzzle, { autoEliminate: false })), level: undefined }
+    const daily = {
+      completed: [{ date: '2026-10-30', timeMs: 90000, mistakes: 1, hints: 0 }, { date: 'yesterday', timeMs: 1, mistakes: 0, hints: 0 }],
+      active: { ...board, date: '2026-10-31', difficulty: 'easy' },
+    }
+    const data = parseSave(JSON.stringify({ v: 1, daily }))
+    expect(data.daily.completed.map((r) => r.date)).toEqual(['2026-10-30'])
+    expect(data.daily.active?.date).toBe('2026-10-31')
+    expect(parseSave(JSON.stringify({ v: 1, daily: { active: { ...daily.active, difficulty: 'impossible' } } })).daily.active).toBeNull()
+  })
 })

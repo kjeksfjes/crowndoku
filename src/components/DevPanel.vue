@@ -65,6 +65,12 @@ function generate() {
   emit('close')
 }
 
+function resetEverything() {
+  if (confirm('Reset everything? Settings, progress and saved games are cleared, and the app starts over as for a new player.')) {
+    game.actions.resetEverything()
+  }
+}
+
 const audio = ref(sound.debugInfo())
 let audioTimer: ReturnType<typeof setInterval> | undefined
 onMounted(() => (audioTimer = setInterval(() => (audio.value = sound.debugInfo()), 500)))
@@ -174,6 +180,12 @@ const reroll = () => (seed.value = Math.floor(Math.random() * 2 ** 31))
       <button type="submit" class="btn btn-gold small wide">Play custom puzzle</button>
       <p class="muted note">Custom puzzles don't affect your progress. Finishing one returns you to your level.</p>
     </form>
+
+    <div class="reset">
+      <button type="button" class="btn btn-quiet small wide" @click="game.actions.resetDaily()">Reset today's daily</button>
+      <button type="button" class="btn btn-danger small wide" @click="resetEverything">Reset everything</button>
+      <p class="muted note">Clears settings, progress, daily results and saved games, then reloads as a first-time player.</p>
+    </div>
   </section>
 </template>
 
@@ -288,6 +300,14 @@ select {
 .wide {
   width: 100%;
 }
+.reset {
+  display: grid;
+  gap: 8px;
+  margin-top: 16px;
+  padding-top: 14px;
+  border-top: 1px solid var(--line);
+}
+
 .note {
   margin: 0;
   font-size: 0.76rem;

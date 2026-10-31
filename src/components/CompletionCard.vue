@@ -7,11 +7,11 @@ import { sound } from '../game/audio'
 import { FLIGHT_MS, finale, finaleTimeline } from '../game/finale'
 
 /**
- * `mode`: a progression level moves on to the next one; a replay or a dev
- * sandbox puzzle returns to the player's level (`next`). `regions` sets the
+ * `mode`: a progression level moves on to the next one; a replay, the daily
+ * puzzle or a dev sandbox puzzle returns to the player's level (`next`). `regions` sets the
  * length of the board's part of the win sequence, which the card waits for.
  */
-const props = defineProps<{ record: CompletedLevel; next: LevelConfig; mode: 'progression' | 'replay' | 'custom'; regions: number }>()
+const props = defineProps<{ record: CompletedLevel; next: LevelConfig; mode: 'progression' | 'replay' | 'daily' | 'custom'; regions: number }>()
 const emit = defineEmits<{ next: [] }>()
 const overlay = ref<HTMLElement | null>(null)
 const card = ref<HTMLElement | null>(null)
@@ -29,6 +29,7 @@ const TAGLINES = {
   2: 'Nicely done. One more crown for a clean solve.',
   1: 'Solved! Fewer slips earn more crowns.',
 }
+const HEADINGS: Partial<Record<typeof props.mode, string>> = { custom: 'Puzzle complete', daily: 'Daily puzzle complete' }
 const LABELS = { intro: 'Intro', easy: 'Easy', medium: 'Medium', hard: 'Hard', expert: 'Expert' }
 
 /**
@@ -177,7 +178,7 @@ onBeforeUnmount(() => {
           <use href="#i-crown" />
         </svg>
       </div>
-      <h2 id="complete-title">{{ mode === 'custom' ? 'Puzzle complete' : `Level ${record.level} complete` }}</h2>
+      <h2 id="complete-title">{{ HEADINGS[mode] ?? `Level ${record.level} complete` }}</h2>
       <p class="tagline">{{ TAGLINES[rating] }}</p>
       <dl class="stats">
         <div>

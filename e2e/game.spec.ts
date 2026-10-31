@@ -1,5 +1,7 @@
 import { expect, test } from '@playwright/test'
-import { autoCrossIn, cell, crossIn, crownIn, doubleTap, drag, levelPuzzle, openGame, tap } from './helpers'
+import { autoCrossIn, cell, crossIn, crownIn, doubleTap, drag, levelPuzzle, openGame, STORAGE_KEY, tap } from './helpers'
+import { generatePuzzle } from '../src/engine/generator'
+import { dailyPuzzle, dateKey } from '../src/game/daily'
 
 const L1 = levelPuzzle(1)
 const row = (r: number) => Array.from({ length: L1.n }, (_, c) => r * L1.n + c)
@@ -199,7 +201,71 @@ test.describe('keyboard', () => {
   })
 })
 
+test.describe('daily puzzle', () => {
+  test("today's puzzle plays apart from the levels, resumes after a reload, and stays solved", async ({ page }) => {
+    const { puzzle } = generatePuzzle(dailyPuzzle(dateKey(), 1))
+    const crowns = puzzle.solution.map((c, r) => r * puzzle.size + c)
+    const openDaily = async () => {
+      await page.getByRole('button', { name: /^Levels/ }).click()
+      await page.getByTestId('daily-card').click()
+      await expect(page.locator('.cell')).toHaveCount(puzzle.size ** 2)
+    }
+    await openGame(page)
+    await expect(page.getByTestId('daily-dot')).toBeVisible()
+    await openDaily()
+    await expect(page.getByRole('button', { name: /^Levels\. Daily/ })).toBeVisible()
+    await doubleTap(page, crowns[0])
+    await expect(crownIn(page, crowns[0])).toHaveCount(1)
+
+    // A reload returns to the level; the daily waits with its crown.
+    await page.reload()
+    await page.locator('.cell').first().waitFor()
+    await expect(page.getByTestId('level')).toHaveText('1')
+    await page.getByRole('button', { name: /^Levels/ }).click()
+    await expect(page.getByTestId('daily-card')).toContainText('Continue')
+    await page.getByTestId('daily-card').click()
+    await expect(crownIn(page, crowns[0])).toHaveCount(1)
+
+    for (const c of crowns.slice(1)) {
+      await page.waitForTimeout(350)
+      await doubleTap(page, c)
+    }
+    await expect(page.getByRole('heading', { name: 'Daily puzzle complete' })).toBeVisible()
+    await page.getByTestId('next-level').click()
+    await expect(page.getByTestId('level')).toHaveText('1')
+    await expect(page.getByTestId('daily-dot')).toHaveCount(0)
+    await page.getByRole('button', { name: /^Levels/ }).click()
+    await expect(page.getByTestId('daily-card')).toHaveClass(/solved/)
+    await page.getByRole('button', { name: 'Close' }).click()
+
+    // Dev tools can make it unsolved again.
+    await page.getByRole('button', { name: 'Settings' }).click()
+    await page.getByRole('region', { name: 'Developer tools' }).getByRole('button', { name: "Reset today's daily" }).click()
+    await page.getByRole('button', { name: 'Close' }).click()
+    await expect(page.getByTestId('daily-dot')).toBeVisible()
+    await page.getByRole('button', { name: /^Levels/ }).click()
+    await expect(page.getByTestId('daily-card')).toContainText('Play')
+  })
+})
+
 test.describe('dev tools', () => {
+  test('reset everything starts over as a new player', async ({ page }) => {
+    // A returning player's save, planted once: the reset's reload must find it gone.
+    await page.addInitScript((key) => {
+      if (sessionStorage.getItem('planted')) return
+      sessionStorage.setItem('planted', '1')
+      localStorage.setItem(key, JSON.stringify({ v: 1, level: 5, settings: { seenIntro: true, sound: false } }))
+    }, STORAGE_KEY)
+    await page.goto('/')
+    await page.locator('.cell').first().waitFor()
+    await expect(page.getByTestId('level')).toHaveText('5')
+    page.once('dialog', (d) => d.accept())
+    await page.getByRole('button', { name: 'Settings' }).click()
+    await page.getByRole('region', { name: 'Developer tools' }).getByRole('button', { name: 'Reset everything' }).click()
+    await expect(page.getByRole('dialog', { name: 'Welcome to Crowndoku' })).toBeVisible()
+    await expect(page.getByTestId('level')).toHaveText('1')
+  })
+
   test('a custom puzzle plays in a sandbox and leaves progress alone', async ({ page }) => {
     await openGame(page)
     await tap(page, L1.wrongCell)

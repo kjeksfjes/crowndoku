@@ -1,4 +1,4 @@
-import type { Puzzle } from '../engine/types'
+import { DIFFICULTIES, type Difficulty, type Puzzle } from '../engine/types'
 import { CROSS, CROWN, HISTORY_LIMIT, MISS, type HistoryMark, type Mark, type SessionState, type Transaction, type TxKind } from './session'
 
 /**
@@ -49,8 +49,8 @@ export interface CompletedLevel {
   hints: number
 }
 
-export interface ActiveSave {
-  level: number
+/** A game in progress on a puzzle that can be regenerated from its seed. */
+export interface BoardSave {
   seed: number
   size: number
   generatorVersion: number
@@ -63,6 +63,24 @@ export interface ActiveSave {
   elapsedMs: number
 }
 
+export interface ActiveSave extends BoardSave {
+  level: number
+}
+
+export interface DailyRecord {
+  /** Local calendar date, YYYY-MM-DD. */
+  date: string
+  timeMs: number
+  mistakes: number
+  hints: number
+}
+
+/** The day's puzzle in progress. It carries its own size and difficulty, which are fixed once it's opened. */
+export interface DailyActive extends BoardSave {
+  date: string
+  difficulty: Difficulty
+}
+
 export interface SaveData {
   v: typeof SAVE_VERSION
   settings: Settings
@@ -70,6 +88,7 @@ export interface SaveData {
   level: number
   completed: CompletedLevel[]
   active: ActiveSave | null
+  daily: { completed: DailyRecord[]; active: DailyActive | null }
 }
 
 /** Kinds are stored by index, so retired slots stay reserved (null). */
@@ -103,14 +122,32 @@ function parseCompleted(raw: unknown): CompletedLevel[] {
   )
 }
 
-function parseActive(raw: unknown): ActiveSave | null {
-  if (!isObj(raw)) return null
-  const { level, seed, size, generatorVersion, marks, history, mistakes, hintsUsed, elapsedMs } = raw
-  if (!isPos(level) || !isNat(seed) || !isPos(size) || !isPos(generatorVersion)) return null
+function parseBoard(raw: Record<string, unknown>): BoardSave | null {
+  const { seed, size, generatorVersion, marks, history, mistakes, hintsUsed, elapsedMs } = raw
+  if (!isNat(seed) || !isPos(size) || !isPos(generatorVersion)) return null
   if (typeof marks !== 'string' || !/^[0-3]*$/.test(marks) || marks.length !== (size as number) ** 2) return null
   if (!isNat(mistakes) || !isNat(hintsUsed) || !isNat(elapsedMs)) return null
   const hist = Array.isArray(history) ? history.filter((h) => Array.isArray(h) && h.every(isNat)) : []
-  return { level, seed, size, generatorVersion, marks, history: hist as number[][], mistakes, hintsUsed, elapsedMs }
+  return { seed, size, generatorVersion, marks, history: hist as number[][], mistakes, hintsUsed, elapsedMs }
+}
+
+function parseActive(raw: unknown): ActiveSave | null {
+  if (!isObj(raw) || !isPos(raw.level)) return null
+  const board = parseBoard(raw)
+  return board && { ...board, level: raw.level }
+}
+
+const isDate = (x: unknown): x is string => typeof x === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(x)
+
+function parseDaily(raw: unknown): SaveData['daily'] {
+  const d = isObj(raw) ? raw : {}
+  const completed = Array.isArray(d.completed)
+    ? d.completed.filter((c): c is DailyRecord => isObj(c) && isDate(c.date) && isNat(c.timeMs) && isNat(c.mistakes) && isNat(c.hints))
+    : []
+  const a = d.active
+  const board = isObj(a) && isDate(a.date) && DIFFICULTIES.includes(a.difficulty as Difficulty) ? parseBoard(a) : null
+  const active = board && isObj(a) ? { ...board, date: a.date as string, difficulty: a.difficulty as Difficulty } : null
+  return { completed, active }
 }
 
 export function parseSave(json: string | null): SaveData {
@@ -130,6 +167,7 @@ export function parseSave(json: string | null): SaveData {
     level: isPos(data.level) ? data.level : 1,
     completed: parseCompleted(data.completed),
     active: parseActive(data.active),
+    daily: parseDaily(data.daily),
   }
 }
 
@@ -142,6 +180,15 @@ export function loadSave(): SaveData {
     console.warn('Local storage unavailable; progress will not be kept.', e)
   }
   return parseSave(json)
+}
+
+/** Forgets everything: settings, progress and games in progress. */
+export function clearSave() {
+  try {
+    localStorage.removeItem(STORAGE_KEY)
+  } catch (e) {
+    console.warn('Could not clear saved progress.', e)
+  }
 }
 
 export function writeSave(data: SaveData) {
@@ -170,7 +217,7 @@ export function encodeHistory(history: readonly Transaction[]): number[][] {
  * that isn't part of the solution. A broken undo history is dropped on its
  * own rather than discarding the player's board.
  */
-export function restoreSession(active: ActiveSave, puzzle: Puzzle): Partial<SessionState> | null {
+export function restoreSession(active: BoardSave, puzzle: Puzzle): Partial<SessionState> | null {
   const { size, solution } = puzzle
   if (active.size !== size || active.seed !== puzzle.seed || active.generatorVersion !== puzzle.generatorVersion) return null
   const marks = [...active.marks].map(Number) as Mark[]

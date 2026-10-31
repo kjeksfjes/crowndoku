@@ -13,6 +13,8 @@ const props = defineProps<{
   rating: number | null
   /** Crowns that have flown off to the completion card. */
   departed: number
+  /** Today's daily puzzle is unsolved: a dot on the button that leads to it. */
+  dailyWaiting: boolean
 }>()
 defineEmits<{ levels: [] }>()
 
@@ -28,10 +30,16 @@ const rank = computed(() => (props.difficulty ? DIFFICULTIES.indexOf(props.diffi
 
 <template>
   <header class="topbar">
-    <button type="button" class="level" :aria-label="`Levels. ${eyebrow} ${title}`" data-sound="none" @click="$emit('levels')">
-      <span class="eyebrow">{{ eyebrow }}</span>
+    <button
+      type="button"
+      class="level"
+      :aria-label="`Levels. ${eyebrow} ${title}${dailyWaiting ? '. Today\'s puzzle is waiting' : ''}`"
+      data-sound="none"
+      @click="$emit('levels')"
+    >
+      <span class="eyebrow">{{ eyebrow }}<span v-if="dailyWaiting" class="daily-dot" data-testid="daily-dot" aria-hidden="true" /></span>
       <span class="level-row">
-        <span class="level-num" data-testid="level">{{ title }}</span>
+        <span class="level-num" :class="{ long: title.length > 4 }" data-testid="level">{{ title }}</span>
         <span
           v-if="rating !== null"
           class="rating"
@@ -108,17 +116,32 @@ const rank = computed(() => (props.difficulty ? DIFFICULTIES.indexOf(props.diffi
   transition-duration: 0.15s;
 }
 .eyebrow {
+  display: flex;
+  align-items: center;
+  gap: 6px;
   font-size: 0.7rem;
   font-weight: 700;
   letter-spacing: 0.14em;
   text-transform: uppercase;
   color: var(--ink-faint);
 }
+.daily-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--gold);
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--gold) 25%, transparent);
+}
 .level-num {
   font-size: 1.9rem;
   font-weight: 800;
   letter-spacing: -0.02em;
   margin-top: 2px;
+  white-space: nowrap;
+}
+/* A date (the daily puzzle) rather than a level number. */
+.level-num.long {
+  font-size: 1.4rem;
 }
 .difficulty {
   display: flex;

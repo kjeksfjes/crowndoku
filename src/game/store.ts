@@ -10,8 +10,12 @@ import {
   loadSave,
   restoreSession,
   writeSave,
+  clearSave,
   type ActiveSave,
   type CompletedLevel,
+  type DailyActive,
+  type DailyRecord,
+  type SaveData,
   type Settings,
 } from './persistence'
 import { sound, type SoundName } from './audio'
@@ -22,6 +26,7 @@ import type { CustomPuzzle } from './levels'
 import { ratingFor } from './rating'
 import { startFinale, stopFinale } from './finale'
 import { regionCells } from '../engine/rules'
+import { dailyPuzzle, dateKey } from './daily'
 
 /**
  * App-wide game store: wraps a GameSession with Vue reactivity and adds the
@@ -55,8 +60,15 @@ const generation = shallowRef<Pick<GenerateResult, 'attempts' | 'fallback'> | nu
 const sandbox = shallowRef<CustomPuzzle | null>(null)
 /** Replaying an already reached level for a better rating. Same stash rules as the sandbox. */
 const replay = ref<number | null>(null)
+/** Playing the daily puzzle (its date). Away from the progression like a replay, but its game is saved. */
+const daily = ref<string | null>(null)
+const dailyProgress = reactive<SaveData['daily']>({ completed: saved.daily.completed, active: saved.daily.active })
+/** The player's calendar date, refreshed when the app comes back into view. */
+const today = ref(dateKey())
 let sandboxStash: ActiveSave | null = null
-const awayFromProgression = () => sandbox.value !== null || replay.value !== null
+const awayFromProgression = () => sandbox.value !== null || replay.value !== null || daily.value !== null
+/** Set while wiping everything, so nothing writes the save back before the reload. */
+let resetting = false
 /** Sheen across a region whose crown was just placed. */
 const shimmer = shallowRef<{ cells: number[]; token: number } | null>(null)
 let shimmerToken = 0
@@ -113,17 +125,35 @@ function activeSave(): ActiveSave | null {
   }
 }
 
+/** The daily on the board, as it stands. */
+function dailySave(date: string, s: GameSession): DailyActive {
+  return {
+    date,
+    difficulty: s.puzzle.difficulty,
+    seed: s.puzzle.seed,
+    size: s.size,
+    generatorVersion: s.puzzle.generatorVersion,
+    marks: encodeMarks(s.state.marks),
+    history: encodeHistory(s.state.history),
+    mistakes: s.state.mistakes,
+    hintsUsed: s.state.hintsUsed,
+    elapsedMs: Math.round(elapsed()),
+  }
+}
+
 function persist() {
   // Mid-drag the marks include crosses whose transaction isn't in the history
   // yet; saving now would store a board the history can't explain. The drag's
   // end saves.
-  if (session.value?.dragging) return
+  if (resetting || session.value?.dragging) return
+  if (daily.value && status.value === 'playing' && session.value) dailyProgress.active = dailySave(daily.value, session.value)
   writeSave({
     v: 1,
     settings: { ...settings },
     level: progress.level,
     completed: progress.completed,
     active: activeSave(),
+    daily: { completed: dailyProgress.completed, active: dailyProgress.active },
   })
 }
 
@@ -205,17 +235,32 @@ function changed() {
 const crownStatus = (s: GameSession) => `${s.crownCount()} of ${s.size} crowns.`
 
 // ---- level lifecycle ----
-async function startLevel(n: number, restore: ActiveSave | null = null) {
-  const token = ++loadToken
-  sandbox.value = null
-  replay.value = null
-  pendingRestore = restore
+/** Leaves the current board for a new one about to load; returns the load's token. */
+function beginLoad(): number {
+  // Keep the board being left (a daily in progress, say) up to the last move.
+  if (status.value === 'playing') persist()
   resetLevelFeedback()
   status.value = 'loading'
   loadError.value = null
   hint.value = null
   errorFlash.clear()
   pauseClock()
+  return ++loadToken
+}
+
+function loadFailed(token: number, e: unknown) {
+  if (token !== loadToken) return
+  console.error(e)
+  status.value = 'error'
+  loadError.value = e instanceof Error ? e.message : String(e)
+}
+
+async function startLevel(n: number, restore: ActiveSave | null = null) {
+  const token = beginLoad()
+  sandbox.value = null
+  replay.value = null
+  daily.value = null
+  pendingRestore = restore
   try {
     const result = await loadLevel(n)
     const { puzzle } = result
@@ -236,10 +281,7 @@ async function startLevel(n: number, restore: ActiveSave | null = null) {
     announce(`Level ${n}. ${puzzle.size} by ${puzzle.size} board, ${puzzle.difficulty}.`)
     prefetchLevel(n + 1)
   } catch (e) {
-    if (token !== loadToken) return
-    console.error(e)
-    status.value = 'error'
-    loadError.value = e instanceof Error ? e.message : String(e)
+    loadFailed(token, e)
   }
 }
 
@@ -250,15 +292,10 @@ function stashProgression() {
 
 async function startReplay(n: number) {
   stashProgression()
-  const token = ++loadToken
+  const token = beginLoad()
   sandbox.value = null
   replay.value = n
-  status.value = 'loading'
-  loadError.value = null
-  hint.value = null
-  errorFlash.clear()
-  resetLevelFeedback()
-  pauseClock()
+  daily.value = null
   try {
     const result = await loadLevel(n)
     if (token !== loadToken) return
@@ -273,24 +310,16 @@ async function startReplay(n: number) {
     persist()
     announce(`Replaying level ${n}.`)
   } catch (e) {
-    if (token !== loadToken) return
-    console.error(e)
-    status.value = 'error'
-    loadError.value = e instanceof Error ? e.message : String(e)
+    loadFailed(token, e)
   }
 }
 
 async function startCustom(custom: CustomPuzzle) {
   stashProgression()
-  const token = ++loadToken
+  const token = beginLoad()
   sandbox.value = custom
   replay.value = null
-  resetLevelFeedback()
-  status.value = 'loading'
-  loadError.value = null
-  hint.value = null
-  errorFlash.clear()
-  pauseClock()
+  daily.value = null
   try {
     const result = await loadCustom(custom)
     if (token !== loadToken) return
@@ -303,10 +332,36 @@ async function startCustom(custom: CustomPuzzle) {
     resumeClock()
     announce(`Custom ${custom.size} by ${custom.size} puzzle, ${result.puzzle.difficulty}.`)
   } catch (e) {
+    loadFailed(token, e)
+  }
+}
+
+/** Today's puzzle: resumes the day's game in progress, or starts it fresh. */
+async function startDaily() {
+  stashProgression()
+  const token = beginLoad()
+  const date = (today.value = dateKey())
+  const resume = dailyProgress.active?.date === date ? dailyProgress.active : null
+  sandbox.value = null
+  replay.value = null
+  daily.value = date
+  try {
+    const params = resume ? { size: resume.size, difficulty: resume.difficulty, seed: resume.seed } : dailyPuzzle(date, progress.level)
+    const result = await loadCustom(params)
     if (token !== loadToken) return
-    console.error(e)
-    status.value = 'error'
-    loadError.value = e instanceof Error ? e.message : String(e)
+    generation.value = result
+    const { puzzle } = result
+    const restored = resume ? restoreSession(resume, puzzle) : null
+    session.value = new GameSession(puzzle, { autoEliminate: settings.autoEliminate, state: restored ?? undefined, wrap: (x) => reactive(x) as typeof x })
+    boardVersion++
+    elapsedBase = restored && resume ? resume.elapsedMs : 0
+    segmentStart = null
+    status.value = 'playing'
+    resumeClock()
+    persist()
+    announce(`Daily puzzle. ${puzzle.size} by ${puzzle.size} board, ${puzzle.difficulty}.`)
+  } catch (e) {
+    loadFailed(token, e)
   }
 }
 
@@ -319,6 +374,20 @@ function complete(s: GameSession) {
     hint.value = null
     startFinale(s.puzzle.size)
     announce('Puzzle complete!')
+    return
+  }
+  if (daily.value) {
+    const record: DailyRecord = { date: daily.value, timeMs: Math.round(elapsed()), mistakes: s.state.mistakes, hints: s.state.hintsUsed }
+    // The card shows a level-shaped record; level 0 marks it as no level.
+    lastCompletion.value = { level: 0, timeMs: record.timeMs, mistakes: record.mistakes, hints: record.hints }
+    dailyProgress.completed = [...dailyProgress.completed.filter((r) => r.date !== record.date), record]
+    dailyProgress.active = null
+    status.value = 'complete'
+    hint.value = null
+    persist()
+    startFinale(s.puzzle.size)
+    haptic([18, 70, 28])
+    announce(`Daily puzzle complete! ${ratingFor(record.mistakes, record.hints)} of 3 crowns.`)
     return
   }
   const record: CompletedLevel = {
@@ -477,7 +546,14 @@ export const actions = {
   retryLoad() {
     if (sandbox.value) void startCustom(sandbox.value)
     else if (replay.value !== null) void startReplay(replay.value)
+    else if (daily.value) void startDaily()
     else void startLevel(progress.level, pendingRestore)
+  },
+
+  /** Today's puzzle, unless it's already solved or on the board. */
+  playDaily() {
+    if (todayDaily.value.record || (daily.value === today.value && status.value !== 'error')) return
+    void startDaily()
   },
 
   /** Replay a reached level for a better rating; progression stays where it is. */
@@ -514,6 +590,23 @@ export const actions = {
   markIntroSeen() {
     settings.seenIntro = true
   },
+
+  /** Dev: forget today's daily, solved or started, so it waits fresh again. */
+  resetDaily() {
+    // Leave it first; leaving saves its board, which is then forgotten below.
+    if (daily.value) actions.nextLevel()
+    const date = today.value
+    dailyProgress.completed = dailyProgress.completed.filter((r) => r.date !== date)
+    if (dailyProgress.active?.date === date) dailyProgress.active = null
+    persist()
+  },
+
+  /** Dev: forget everything and start over as a first-time player. */
+  resetEverything() {
+    resetting = true
+    clearSave()
+    location.reload()
+  },
 }
 
 // ---- derived view state ----
@@ -531,6 +624,14 @@ const rating = computed(() => {
   return s && status.value !== 'loading' && status.value !== 'error' ? ratingFor(s.state.mistakes, s.state.hintsUsed) : null
 })
 const completedByLevel = computed(() => new Map(progress.completed.map((c) => [c.level, c])))
+/** Today's puzzle as the levels sheet shows it: its result once solved, else what it will be. */
+const todayDaily = computed(() => {
+  const date = today.value
+  const record = dailyProgress.completed.find((r) => r.date === date) ?? null
+  const active = dailyProgress.active?.date === date ? dailyProgress.active : null
+  const { size, difficulty } = active ?? dailyPuzzle(date, progress.level)
+  return { date, size, difficulty, record, started: active !== null, playing: daily.value === date }
+})
 
 export function useGame() {
   return {
@@ -550,6 +651,8 @@ export function useGame() {
     generation,
     sandbox,
     replay,
+    daily,
+    todayDaily,
     rating,
     shimmer,
     completedByLevel,
@@ -568,6 +671,7 @@ document.addEventListener('visibilitychange', () => {
     pauseClock()
     persist()
   } else {
+    today.value = dateKey()
     resumeClock()
   }
 })

@@ -4,6 +4,7 @@ import SheetDialog from './SheetDialog.vue'
 import CrownIcon from './CrownIcon.vue'
 import { useGame } from '../game/store'
 import { ratingFor } from '../game/rating'
+import { shortDate } from '../game/daily'
 
 const props = defineProps<{ open: boolean }>()
 const emit = defineEmits<{ close: [] }>()
@@ -21,7 +22,20 @@ const levels = computed(() => {
 const solved = computed(() => levels.value.filter((l) => l.crowns > 0))
 const perfect = computed(() => solved.value.filter((l) => l.crowns === 3).length)
 /** The level on the board right now (a replay, or the progression level). */
-const playing = computed(() => (game.sandbox.value ? null : game.level.value))
+const playing = computed(() => (game.sandbox.value || game.daily.value ? null : game.level.value))
+
+const daily = computed(() => game.todayDaily.value)
+const dailyCrowns = computed(() => (daily.value.record ? ratingFor(daily.value.record.mistakes, daily.value.record.hints) : 0))
+const dailyTime = computed(() => {
+  const s = Math.round((daily.value.record?.timeMs ?? 0) / 1000)
+  return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`
+})
+const DIFFICULTY_LABELS = { intro: 'Intro', easy: 'Easy', medium: 'Medium', hard: 'Hard', expert: 'Expert' }
+
+function playDaily() {
+  emit('close')
+  game.actions.playDaily()
+}
 
 // Open on the most recent levels.
 watch(
@@ -42,6 +56,24 @@ function choose(n: number) {
 
 <template>
   <SheetDialog :open="open" title="Levels" @close="emit('close')">
+    <component
+      :is="daily.record ? 'div' : 'button'"
+      class="daily"
+      :class="{ solved: daily.record }"
+      data-testid="daily-card"
+      v-bind="daily.record ? {} : { type: 'button', 'data-sound': 'none', onClick: playDaily }"
+    >
+      <span class="daily-text">
+        <span class="daily-title">Today's puzzle</span>
+        <span class="daily-sub">{{ shortDate(daily.date) }} · {{ daily.size }}×{{ daily.size }} · {{ DIFFICULTY_LABELS[daily.difficulty] }}</span>
+      </span>
+      <span v-if="daily.record" class="daily-result" :aria-label="`Solved in ${dailyTime}, ${dailyCrowns} of 3 crowns`">
+        <span class="crowns" aria-hidden="true"><CrownIcon v-for="i in 3" :key="i" class="mini" :class="{ lost: i > dailyCrowns }" /></span>
+        <span class="daily-time" aria-hidden="true">{{ dailyTime }}</span>
+      </span>
+      <span v-else class="daily-action">{{ daily.playing ? 'Playing' : daily.started ? 'Continue' : 'Play' }}</span>
+    </component>
+
     <p class="summary">
       {{ solved.length }} solved · {{ perfect }} with all three crowns. Replay any level to earn more crowns.
     </p>
@@ -68,6 +100,61 @@ function choose(n: number) {
 </template>
 
 <style scoped>
+.daily {
+  appearance: none;
+  border: 0;
+  width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin: 4px 0 16px;
+  padding: 14px 16px;
+  border-radius: 18px;
+  background: linear-gradient(180deg, var(--gold-soft-top), var(--gold-soft-bottom));
+  color: var(--gold-ink);
+  text-align: left;
+  cursor: pointer;
+  transition: transform 0.15s var(--ease-out);
+}
+button.daily:active {
+  transform: scale(0.98);
+}
+.daily.solved {
+  background: var(--bg);
+  color: var(--ink);
+  cursor: default;
+}
+.daily-text {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+.daily-title {
+  font-weight: 800;
+}
+.daily-sub {
+  font-size: 0.82rem;
+  opacity: 0.8;
+}
+.daily-action {
+  flex: none;
+  padding: 0.45rem 1rem;
+  border-radius: 999px;
+  background: linear-gradient(180deg, #f2c25f 0%, var(--gold) 100%);
+  color: var(--on-gold);
+  font-weight: 700;
+  font-size: 0.88rem;
+}
+.daily-result {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.daily-time {
+  font-weight: 700;
+  color: var(--ink-soft);
+}
 .summary {
   margin: 0 0 14px;
   font-size: 0.88rem;

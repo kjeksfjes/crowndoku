@@ -12,6 +12,7 @@ import LevelList from './components/LevelList.vue'
 import { useGame } from './game/store'
 import { levelConfig } from './engine/progression'
 import { finale } from './game/finale'
+import { shortDate } from './game/daily'
 import { useTheme } from './ui/theme'
 
 const game = useGame()
@@ -19,8 +20,18 @@ const { actions, settings } = game
 useTheme(() => settings.theme)
 const settingsOpen = ref(false)
 const levelsOpen = ref(false)
-/** What the current board is: the progression, a replay, or a dev sandbox puzzle. */
-const mode = computed(() => (game.sandbox.value ? 'custom' : game.replay.value !== null ? 'replay' : 'progression'))
+/** What the current board is: the progression, a replay, the daily puzzle, or a dev sandbox puzzle. */
+const mode = computed(() =>
+  game.sandbox.value ? 'custom' : game.daily.value ? 'daily' : game.replay.value !== null ? 'replay' : 'progression',
+)
+const EYEBROWS = { progression: 'Level', replay: 'Replay', daily: 'Daily', custom: 'Custom' }
+const title = computed(() => {
+  if (game.sandbox.value) return `${game.sandbox.value.size}×${game.sandbox.value.size}`
+  if (game.daily.value) return shortDate(game.daily.value)
+  return String(game.level.value)
+})
+/** Today's puzzle is waiting: unsolved and not on the board. */
+const dailyWaiting = computed(() => !game.todayDaily.value.record && !game.todayDaily.value.playing)
 const howToOpen = ref(!settings.seenIntro)
 const firstTime = ref(!settings.seenIntro)
 
@@ -65,8 +76,9 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKeydown))
   <div class="app" :class="`status-${status}`">
     <TopBar
       class="app-top"
-      :eyebrow="mode === 'custom' ? 'Custom' : mode === 'replay' ? 'Replay' : 'Level'"
-      :title="game.sandbox.value ? `${game.sandbox.value.size}×${game.sandbox.value.size}` : String(game.level.value)"
+      :eyebrow="EYEBROWS[mode]"
+      :title="title"
+      :daily-waiting="dailyWaiting"
       :difficulty="puzzle?.difficulty ?? null"
       :crowns="game.crownCount.value"
       :size="puzzle?.size ?? null"
