@@ -10,7 +10,7 @@ import {
   loadSave,
   restoreSession,
   writeSave,
-  clearSave,
+  requestReset,
   type ActiveSave,
   type CompletedLevel,
   type DailyActive,
@@ -604,7 +604,7 @@ export const actions = {
   /** Dev: forget everything and start over as a first-time player. */
   resetEverything() {
     resetting = true
-    clearSave()
+    requestReset()
     location.reload()
   },
 }

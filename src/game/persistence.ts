@@ -11,6 +11,8 @@ import { CROSS, CROWN, HISTORY_LIMIT, MISS, type HistoryMark, type Mark, type Se
  */
 
 const STORAGE_KEY = 'crowndoku:save'
+/** Session flag: clear the save on the next load (see requestReset). */
+const RESET_KEY = 'crowndoku:reset'
 const SAVE_VERSION = 1
 
 /** Follow the device's light or dark appearance, or pin one. */
@@ -175,6 +177,10 @@ export function parseSave(json: string | null): SaveData {
 export function loadSave(): SaveData {
   let json: string | null = null
   try {
+    if (sessionStorage.getItem(RESET_KEY)) {
+      sessionStorage.removeItem(RESET_KEY)
+      localStorage.removeItem(STORAGE_KEY)
+    }
     json = localStorage.getItem(STORAGE_KEY)
   } catch (e) {
     console.warn('Local storage unavailable; progress will not be kept.', e)
@@ -182,12 +188,17 @@ export function loadSave(): SaveData {
   return parseSave(json)
 }
 
-/** Forgets everything: settings, progress and games in progress. */
-export function clearSave() {
+/**
+ * Forgets everything (settings, progress, games in progress) on the next
+ * load, so reload right after. The save is cleared as the new page starts
+ * rather than now: anything still running in this page, such as its save on
+ * unload, could otherwise write it straight back.
+ */
+export function requestReset() {
   try {
-    localStorage.removeItem(STORAGE_KEY)
+    sessionStorage.setItem(RESET_KEY, '1')
   } catch (e) {
-    console.warn('Could not clear saved progress.', e)
+    console.warn('Could not reset saved progress.', e)
   }
 }
 
