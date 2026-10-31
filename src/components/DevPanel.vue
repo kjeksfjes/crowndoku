@@ -4,7 +4,7 @@ import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useGame } from '../game/store'
 import { DIFFICULTIES, type Difficulty, type Technique } from '../engine/types'
 import { MAX_SIZE, MIN_SIZE } from '../engine/generator'
-import { sound, type DragSoundStyle } from '../game/audio'
+import { sound, type CrownSoundStyle, type DragSoundStyle } from '../game/audio'
 import { finaleTimeline } from '../game/finale'
 
 const emit = defineEmits<{ close: [] }>()
@@ -116,6 +116,13 @@ function audition(play: () => void) {
 const dragStyle = ref<DragSoundStyle>(sound.dragStyle)
 watch(dragStyle, (v) => (sound.dragStyle = v))
 
+const CROWN_STYLES: CrownSoundStyle[] = ['knock', 'pop', 'stretch']
+const crownStyle = ref<CrownSoundStyle>(sound.crownStyle)
+watch(crownStyle, (v) => {
+  sound.crownStyle = v
+  sound.play('crown')
+})
+
 const reroll = () => (seed.value = Math.floor(Math.random() * 2 ** 31))
 </script>
 
@@ -139,6 +146,11 @@ const reroll = () => (seed.value = Math.floor(Math.random() * 2 ** 31))
     <div class="line auditions">
       <button v-for="a in AUDITION" :key="a.label" type="button" class="btn btn-quiet small" data-sound="none" @click="audition(a.play)">{{ a.label }}</button>
     </div>
+
+    <fieldset class="line sound">
+      <legend>Crown sound</legend>
+      <label v-for="c in CROWN_STYLES" :key="c"><input v-model="crownStyle" type="radio" :value="c" data-sound="none" /> {{ c }}</label>
+    </fieldset>
 
     <fieldset class="line sound">
       <legend>Drag sound</legend>

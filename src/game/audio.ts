@@ -44,6 +44,14 @@ const DRAG_TICK_MS = 55
  */
 export type DragSoundStyle = 'random' | 'scale'
 
+/**
+ * Crown placement candidates (prototype, switchable in dev tools):
+ * - knock: a wooden knock with a warm mallet note.
+ * - pop: a tiny bubble pop, a sine flicking upward in 15 ms.
+ * - stretch: a low rubber-band "thwung", bending up and back with a wobble.
+ */
+export type CrownSoundStyle = 'knock' | 'pop' | 'stretch'
+
 /** Random pitch spread for ticks, in semitones (1 semitone ≈ 6%). */
 const PITCH_SPREAD_ST = 1
 /** Consecutive ticks differ by at least this much, so no two in a row sound alike. */
@@ -87,6 +95,7 @@ class SoundEngine {
   /** First note of the current drag's scale. */
   private dragRoot: Tick | null = null
   dragStyle: DragSoundStyle = 'random'
+  crownStyle: CrownSoundStyle = 'knock'
   enabled = true
   private volume = 0.7
   private contextsCreated = 0
@@ -232,9 +241,7 @@ class SoundEngine {
         return
       }
       case 'crown':
-        // A piece set down on the board, with one warm note.
-        this.thock(t, 240, 0.14)
-        return this.mallet(t + 0.008, 440, 0.15, 0.5)
+        return this.crown(t)
       case 'rate': {
         // C5 E5 G5 for the first, second and third crown, each landing with a soft thump.
         const notes = [523.25, 659.3, 784]
@@ -281,6 +288,59 @@ class SoundEngine {
         this.tick(t, 520, 400, 0.06)
         return this.mallet(t, 392, 0.06, 0.45)
     }
+  }
+
+  /** A crown placed on the board, in the chosen style (see CrownSoundStyle). */
+  private crown(t: number) {
+    switch (this.crownStyle) {
+      case 'knock':
+        this.thock(t, 240, 0.14)
+        return this.mallet(t + 0.008, 440, 0.15, 0.5)
+      case 'pop':
+        return this.glide(t, 'sine', [[0, 420], [0.015, 1200]], 0.14, 0.045, 3000)
+      case 'stretch':
+        return this.glide(t, 'triangle', [[0, 180], [0.03, 240], [0.15, 200]], 0.16, 0.18, 900, { q: 5, wobble: [22, 0.04] })
+    }
+  }
+
+  /**
+   * A tone that follows a pitch path ([seconds from start, Hz] points, joined
+   * by exponential ramps) through a lowpass, optionally resonant and sweeping
+   * to `to` over the sound. `wobble` [rate Hz, depth as a fraction of the
+   * starting pitch] adds a vibrato that dies away with the note.
+   */
+  private glide(
+    t: number,
+    wave: Wave,
+    path: [number, number][],
+    gain: number,
+    dur: number,
+    lowpass: number,
+    { to, q = 0.7, wobble }: { to?: number; q?: number; wobble?: [number, number] } = {},
+  ) {
+    const ctx = this.ctx!
+    const osc = ctx.createOscillator()
+    osc.type = wave
+    osc.frequency.setValueAtTime(path[0][1], t)
+    for (const [at, freq] of path.slice(1)) osc.frequency.exponentialRampToValueAtTime(freq, t + at)
+    if (wobble) {
+      const lfo = ctx.createOscillator()
+      lfo.frequency.value = wobble[0]
+      const depth = ctx.createGain()
+      depth.gain.setValueAtTime(path[0][1] * wobble[1], t)
+      depth.gain.exponentialRampToValueAtTime(0.01, t + dur)
+      lfo.connect(depth).connect(osc.frequency)
+      lfo.start(t)
+      lfo.stop(t + dur + 0.05)
+    }
+    const filter = ctx.createBiquadFilter()
+    filter.type = 'lowpass'
+    filter.Q.value = q
+    filter.frequency.setValueAtTime(lowpass, t)
+    if (to) filter.frequency.exponentialRampToValueAtTime(to, t + dur)
+    osc.connect(filter).connect(this.envelope(t, gain, 0.003, dur)).connect(this.master!)
+    osc.start(t)
+    osc.stop(t + dur + 0.05)
   }
 
   /** Gain that fades in over `attack` and dies away by `dur`. */
