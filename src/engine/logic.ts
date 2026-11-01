@@ -21,7 +21,8 @@ import { neighbors8, regionCells } from './rules'
  *                     own those rows; everything else in them is out. Also the
  *                     mirror: k rows confined to k regions.
  *  5. forcing       – assuming a crown on a cell and propagating techniques 1–4
- *                     leads to a contradiction, so that cell is out.
+ *                     leads to a contradiction, so that cell is out. The
+ *                     shortest chain is chosen, and kept for the hint.
  *
  * Units are numbered: rows 0..N-1, columns N..2N-1, regions 2N..3N-1.
  */
@@ -63,6 +64,8 @@ export interface Deduction {
   reach?: Reach
   /** For neighborhood: too spread out to spot at a glance. */
   hidden?: boolean
+  /** For forcing: the deductions that follow the assumed crown, ending in the contradiction. */
+  chain?: Deduction[]
 }
 
 export interface LogicContext {
@@ -311,26 +314,43 @@ const BASIC_FINDERS: Finder[] = [
   (ctx, state) => findHallSet(ctx, state, 3, Infinity),
 ]
 
-/** Propagates techniques 1–4. Returns false on contradiction. */
-function propagate(ctx: LogicContext, state: LogicState): boolean {
+/**
+ * Applies techniques 1–4 for at most `maxSteps` deductions. Returns the steps
+ * taken if they end in a contradiction, or null if they don't (in time).
+ */
+function chainToContradiction(ctx: LogicContext, state: LogicState, maxSteps: number): Deduction[] | null {
+  const steps: Deduction[] = []
   for (;;) {
-    if (hasContradiction(ctx, state)) return false
-    if (isSolved(ctx, state)) return true
+    if (hasContradiction(ctx, state)) return steps
+    if (steps.length >= maxSteps || isSolved(ctx, state)) return null
     let d: Deduction | null = null
     for (const f of BASIC_FINDERS) if ((d = f(ctx, state))) break
-    if (!d) return true
+    if (!d) return null
+    steps.push(d)
     applyDeduction(ctx, state, d)
   }
 }
 
+/**
+ * The forcing step with the shortest chain, then the easiest techniques along
+ * it. Once a chain is found, later trials stop at its length, which keeps the
+ * search about as cheap as taking the first one.
+ */
 function findForcing(ctx: LogicContext, state: LogicState): Deduction | null {
+  let best: { cell: number; chain: Deduction[]; effort: number; trial: LogicState } | null = null
   for (let cell = 0; cell < ctx.size * ctx.size; cell++) {
     if (!state.cand[cell]) continue
     const trial = cloneState(state)
     placeCrown(ctx, trial, cell)
-    if (!propagate(ctx, trial)) return { technique: 'forcing', eliminate: [cell], units: [], probe: cell }
+    const chain = chainToContradiction(ctx, trial, best ? best.chain.length : Infinity)
+    if (!chain) continue
+    const effort = chain.reduce((sum, d) => sum + TECHNIQUE_WEIGHT[d.technique], 0)
+    if (!best || chain.length < best.chain.length || effort < best.effort) best = { cell, chain, effort, trial }
   }
-  return null
+  if (!best) return null
+  const { trial } = best
+  const stuck = ctx.unitCells.findIndex((cells, u) => !trial.done[u] && !cells.some((c) => trial.cand[c]))
+  return { technique: 'forcing', eliminate: [best.cell], units: [stuck], probe: best.cell, chain: best.chain }
 }
 
 const FINDERS: Finder[] = [...BASIC_FINDERS, findForcing]
@@ -359,6 +379,7 @@ export function solveLogically(board: Board): LogicalSolveResult {
   let hardest = 0
   let largestHallSet = 0
   let hiddenNeighborhood = 0
+  let longestChain = 0
   let solved = false
   for (;;) {
     if (isSolved(ctx, state)) {
@@ -372,9 +393,10 @@ export function solveLogically(board: Board): LogicalSolveResult {
     hardest = Math.max(hardest, TECHNIQUES.indexOf(d.technique))
     if (d.technique === 'hallSet') largestHallSet = Math.max(largestHallSet, d.units.length)
     if (d.hidden) hiddenNeighborhood++
+    if (d.chain) longestChain = Math.max(longestChain, d.chain.length)
     applyDeduction(ctx, state, d)
   }
   const score = TECHNIQUES.reduce((sum, t) => sum + counts[t] * TECHNIQUE_WEIGHT[t], 0)
   const crowns = [...state.crown.keys()].filter((c) => state.crown[c])
-  return { solved, rating: { hardest: TECHNIQUES[hardest], counts, largestHallSet, hiddenNeighborhood, score }, crowns }
+  return { solved, rating: { hardest: TECHNIQUES[hardest], counts, largestHallSet, hiddenNeighborhood, longestChain, score }, crowns }
 }

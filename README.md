@@ -97,7 +97,7 @@ Typical cost: 0.3 ms per attempt at 5×5 and about 2 ms at 10×10. Levels 1–26
 2. **confinement** – a region's open cells lie in one row/column (so the rest of that line is out), or a line's open cells lie in one region (so the rest of that region is out).
 3. **neighborhood** – a crown on a cell would wipe out every open cell of another row, column or region, so that cell is out. The solver takes the most visible one: a probe that *touches* every wiped-out cell beats one that also *lines up* with some, which beats one that needs its own *region*; then fewer cells win. A step that needs the region, or lines up across more than three cells, is *hidden* and only used once no two-unit hall set is left.
 4. **hallSet** – *k* regions whose open cells fit in *k* rows (or columns) own those lines, so everything else in them is out. The same applies in mirror form. Only *k* ≤ half the open units is searched, because a group of size *k* in one direction is the complement of a group of size *m − k* in the other.
-5. **forcing** – assume a crown, propagate techniques 1–4, find a contradiction, and so eliminate the cell.
+5. **forcing** – assume a crown, propagate techniques 1–4, find a contradiction, and so eliminate the cell. The solver takes the shortest chain (then the easiest techniques along it) and keeps it, so the hint can walk through it.
 
 The label (`difficulty.ts`) comes from the hardest technique needed and how often:
 
@@ -109,13 +109,13 @@ The label (`difficulty.ts`) comes from the hardest technique needed and how ofte
 | hard | more neighborhood steps, a hidden one, several hall sets, or a hall set of three |
 | expert | at least one forcing step, or a hall set of four or more |
 
-This is a documented approximation of human difficulty. Only neighborhood steps are weighed by how *visible* they are; a hall set or a forcing step counts the same however spread out it is. New techniques slot into `FINDERS` in `logic.ts`, and thresholds were tuned with `npm run bench`.
+This is a documented approximation of human difficulty. Neighborhood steps are weighed by how *visible* they are, and forcing steps by their chain length (recorded as `longestChain`, not yet used for the label); a hall set counts the same however spread out it is. New techniques slot into `FINDERS` in `logic.ts`, and thresholds were tuned with `npm run bench`.
 
 **Progression** (`progression.ts`): 5×5 intro → 6×6 intro → 6/7 easy → 7×7 easy with medium every third level from 16 → 8×8 medium from 25 → 8/9 medium from 35 → 8×8 hard and 9×9 medium from 45 → 9×9 hard and medium alternating from 60 → expert every fifth level from 80 → from level 100 a mix of 9×9 and 10×10 hard/expert → from level 130 four expert levels in five → from level 180 expert throughout, mostly 10×10, with one hard breather in six, repeating forever. Each stage cycles a short pattern with breather levels. Boards stop at 10×10 because an 11×11 expert puzzle takes about ten times longer to generate (median 0.5 s, up to 3 s on a fast laptop), too slow for cold loads on a phone. Level seeds are `mixSeed(salt, level)`, so level *n* is the same puzzle for everyone.
 
 ## Hints
 
-A hint never guesses. First, if one of your crosses covers a crown cell, it says so by **row**, without revealing the cell. Otherwise the deduction engine runs from your board (correct crowns plus your crosses) and the easiest available step is highlighted and explained in words. *Apply* performs it as one undoable step. Only if no deduction exists, which hasn't been observed since every puzzle is logically solvable, is a crown revealed. Hint use is counted per board state.
+A hint never guesses. First, if one of your crosses covers a crown cell, it says so by **row**, without revealing the cell. Otherwise the deduction engine runs from your board (correct crowns plus your crosses) and the easiest available step is highlighted and explained in words. For a forcing step, the crowns its chain would place are shown as numbered ghost crowns, and the row, column or region left without room is highlighted. *Apply* performs it as one undoable step. Only if no deduction exists, which hasn't been observed since every puzzle is logically solvable, is a crown revealed. Hint use is counted per board state.
 
 ## Persistence
 
@@ -132,5 +132,5 @@ Every effect is synthesised with the Web Audio API in a wood-and-felt palette: a
 - **Color-only by default:** with Region spacing off, regions are distinguished by color alone. Region spacing is the non-color alternative.
 - **No dark theme yet.** The palette is tuned for a warm light theme.
 - **Generation time on slow devices:** the worst level seen took about 0.6 s on a laptop. A low-end phone may take a few seconds for an occasional 10×10 expert level, but this happens in the worker, usually while you solve the previous level, and a spinner covers any wait.
-- **Difficulty is an approximation:** see above. Expert puzzles depend on forcing steps, which are rare on small boards, so expert appears only from 9×9.
+- **Difficulty is an approximation:** see above. Expert puzzles depend on forcing steps or large hall sets, which are rare on small boards, so expert appears only from 9×9.
 - **Undo history** is capped at 400 steps per level.

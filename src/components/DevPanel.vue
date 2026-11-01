@@ -49,7 +49,7 @@ const info = computed(() => {
   return {
     head: `${p.size}×${p.size} · seed ${p.seed} · ${g.attempts} ${g.attempts === 1 ? 'attempt' : 'attempts'}`,
     labels: `asked ${p.requestedDifficulty} → measured ${p.difficulty}${g.fallback ? ' (fallback)' : ''}`,
-    rating: `hardest ${TECHNIQUE_NAMES[p.rating.hardest]} · score ${p.rating.score}`,
+    rating: `hardest ${TECHNIQUE_NAMES[p.rating.hardest]}${p.rating.longestChain ? ` · chain ${p.rating.longestChain}` : ''} · score ${p.rating.score}`,
     counts,
   }
 })

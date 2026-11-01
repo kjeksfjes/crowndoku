@@ -37,6 +37,8 @@ export interface DifficultyRating {
   largestHallSet: number
   /** Neighborhood steps too spread out to spot at a glance. */
   hiddenNeighborhood: number
+  /** Most deductions a single forcing step had to follow to its contradiction. */
+  longestChain: number
   /** Weighted sum, useful for ranking puzzles within the same label. */
   score: number
 }

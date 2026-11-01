@@ -3,7 +3,8 @@ import { computed } from 'vue'
 import CrownIcon from './CrownIcon.vue'
 
 export type CellMark = 'empty' | 'cross' | 'auto' | 'crown' | 'miss'
-export type HintRole = 'eliminate' | 'place' | 'probe' | null
+/** 'chain' marks a crown a forcing hint's chain would place. */
+export type HintRole = 'eliminate' | 'place' | 'probe' | 'chain' | null
 /** 'in' the reasoning (ringed), 'target' acted on by the hint, 'out' dimmed, 'none' no hint. */
 export type HintFocus = 'in' | 'target' | 'out' | 'none'
 
@@ -15,6 +16,8 @@ const props = defineProps<{
   errorKey: number
   focus: HintFocus
   hintRole: HintRole
+  /** For 'chain': the crown's place in the chain, from 1. */
+  hintStep: number
   tabbable: boolean
   label: string
   /** When this cell's crown hops in the win sequence (ms). */
@@ -126,8 +129,9 @@ const sheenStyle = computed(() => {
       <CrownIcon v-if="mark === 'crown'" />
     </Transition>
     <span v-if="hintRole" class="hint-mark" :class="`hint-${hintRole}`" aria-hidden="true">
-      <CrownIcon v-if="hintRole === 'place'" />
+      <CrownIcon v-if="hintRole === 'place' || hintRole === 'chain'" />
       <svg v-else-if="hintRole === 'eliminate'" viewBox="0 0 24 24"><use href="#i-cross" /></svg>
+      <span v-if="hintRole === 'chain'" class="hint-step">{{ hintStep }}</span>
     </span>
   </div>
 </template>
@@ -312,6 +316,28 @@ const sheenStyle = computed(() => {
 }
 .hint-place .crown-icon {
   opacity: 0.55;
+}
+.hint-chain {
+  position: relative;
+  animation: none;
+}
+.hint-chain .crown-icon {
+  opacity: 0.45;
+}
+.hint-step {
+  position: absolute;
+  top: 6%;
+  right: 6%;
+  min-width: 1.5em;
+  padding: 0.1em 0.3em;
+  border-radius: 999px;
+  background: var(--gold);
+  color: var(--on-gold);
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.25);
+  font-size: max(0.6rem, calc(var(--cell) * 0.26));
+  font-weight: 700;
+  line-height: 1.2;
+  text-align: center;
 }
 .hint-probe {
   width: 82%;

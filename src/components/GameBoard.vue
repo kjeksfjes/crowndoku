@@ -65,15 +65,20 @@ const hintView = computed(() => {
   const h = game.hint.value
   if (!h) return null
   const roles = new Map<number, HintRole>()
+  const steps = new Map<number, number>()
   if (h.kind === 'deduction') {
     for (const c of h.eliminate) roles.set(c, h.probe === c ? 'probe' : 'eliminate')
     if (h.place !== undefined) roles.set(h.place, 'place')
+    h.chain?.forEach((c, i) => {
+      roles.set(c, 'chain')
+      steps.set(c, i + 1)
+    })
   } else if (h.kind === 'reveal') {
     roles.set(h.place, 'place')
   }
   // Only the cells the reasoning is about get the highlight ring. Cells the
   // hint acts on stay undimmed and show their marker, but aren't ringed.
-  return { roles, focus: new Set(h.focus) }
+  return { roles, steps, focus: new Set(h.focus) }
 })
 
 /** Sheen key for the win sequence; placement sheens use the store's positive tokens. */
@@ -145,6 +150,7 @@ const cells = computed(() => {
       errorKey: game.errorFlash.get(cell) ?? 0,
       focus: (hv ? (hv.focus.has(cell) ? 'in' : hv.roles.has(cell) ? 'target' : 'out') : 'none') as HintFocus,
       hintRole: hv?.roles.get(cell) ?? null,
+      hintStep: hv?.steps.get(cell) ?? 0,
       label: cellLabel(cell, mark),
       waveAt: finaleView.value?.crownAt.get(cell) ?? 0,
       edges: edges.value[cell],
@@ -283,6 +289,7 @@ function onKeydown(e: KeyboardEvent) {
             :error-key="item.errorKey"
             :focus="item.focus"
             :hint-role="item.hintRole"
+            :hint-step="item.hintStep"
             :tabbable="item.cell === focusedCell"
             :label="item.label"
             :wave-at="item.waveAt"

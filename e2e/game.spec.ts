@@ -136,10 +136,13 @@ test.describe('rules and progress', () => {
     const hint = page.getByTestId('hint')
     await expect(hint).toBeVisible()
     await expect(hint).not.toHaveText('')
+    // Whether the step crosses out or places a crown, applying it fills cells.
+    const empty = page.getByRole('gridcell', { name: /, empty$/ })
+    const before = await empty.count()
     const apply = hint.getByRole('button').last()
     await apply.click()
     await expect(hint).toHaveCount(0)
-    await expect(page.getByRole('button', { name: 'Undo' })).toBeEnabled()
+    expect(await empty.count()).toBeLessThan(before)
   })
 
   test('region spacing is off by default and can be switched on', async ({ page }) => {

@@ -37,6 +37,24 @@ describe('findHint', () => {
     expect(hint.kind === 'deduction' && hint.probe).toBe(5 * n + 4)
   })
 
+  it('picks the forcing step with the shortest chain and explains it', () => {
+    // A 9×9 board where the first forcing cell in reading order (r2c6) needs
+    // three forced crowns, while r5c5 needs one.
+    const n = 9
+    const regions = '001111222011131222011333232013333333000353334660555344666555574667775774866777744'.split('').map(Number)
+    const base = generatePuzzle({ size: n, seed: 1, difficulty: 'easy' }).puzzle
+    const puzzle = { ...base, size: n, regions, solution: solve({ size: n, regions }, { limit: 1 }).solutions[0] }
+    const open = new Set([12, 14, 24, 26, 30, 31, 32, 33, 35, 40, 44, 49, 50, 52, 53, 67, 69, 70])
+    const crowns = [1, 56, 72]
+    const crosses = [...Array(n * n).keys()].filter((c) => !open.has(c) && !crowns.includes(c))
+    const hint = findHint(puzzle, crowns, crosses)
+    if (hint.kind !== 'deduction') throw new Error(`expected a deduction, got ${hint.kind}`)
+    expect(hint.deduction.technique).toBe('forcing')
+    expect(hint.probe).toBe(4 * n + 4)
+    expect(hint.chain).toEqual([n + 3])
+    expect(hint.message).toMatch(/column 6 with no room/)
+  })
+
   it('flags a cross on a crown cell by row, without pointing at the cell', () => {
     const { puzzle } = generatePuzzle({ size: 7, seed: 9, difficulty: 'easy' })
     const n = puzzle.size

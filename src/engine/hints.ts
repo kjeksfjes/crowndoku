@@ -18,6 +18,8 @@ export type Hint =
       eliminate: number[]
       place?: number
       probe?: number
+      /** Crowns a forcing step's chain would place, in order (numbered on the board). */
+      chain?: number[]
       message: string
     }
   | {
@@ -80,8 +82,25 @@ function explain(ctx: LogicContext, d: Deduction): string {
       return `The open cells in ${lines} (highlighted) all sit inside just ${k} regions. Those regions' crowns are used up there, so their marked cells elsewhere can be crossed out.`
     }
     case 'forcing':
-      return 'Imagine a crown on the marked cell: following the rules from there leaves some row, column or region with no room for its crown. So the marked cell can be crossed out.'
+      return explainForcing(ctx, d)
   }
+}
+
+/** Crowns forced along the chain are numbered on the board; the text walks through them. */
+function explainForcing(ctx: LogicContext, d: Deduction): string {
+  const stuck = unitName(ctx, d.units[0])
+  const end = `That leaves ${stuck} with no room for its crown, so the marked cell can be crossed out.`
+  const forced = d.chain!.filter((s) => s.place !== undefined)
+  if (!forced.length) return `Imagine a crown on the marked cell: following the rules from there, ${stuck} runs out of open cells. ${end}`
+  const lead = forced.length < d.chain!.length ? 'Then, crossing out as you go,' : 'Then'
+  const where = (s: Deduction) => (unitKind(ctx, s.units[0]) === 'region' ? 'its region' : unitName(ctx, s.units[0]))
+  let steps: string
+  if (forced.length === 1) steps = `1 would be the only cell left in ${where(forced[0])}, so it gets a crown.`
+  else if (forced.length <= 4) {
+    const parts = forced.map((s, i) => (i === 0 ? `1 would be the only cell left in ${where(s)}` : `${i + 1} in ${where(s)}`))
+    steps = `${parts.slice(0, -1).join(', ')} and ${parts[parts.length - 1]}, so they all get crowns.`
+  } else steps = `1 to ${forced.length} would each, in turn, be the only cell left in a row, column or region, so they all get crowns.`
+  return `Imagine a crown on the marked cell. ${lead} ${steps} ${end}`
 }
 
 const capitalize = (s: string) => s[0].toUpperCase() + s.slice(1)
@@ -123,6 +142,7 @@ export function findHint(puzzle: Puzzle, crowns: readonly number[], crosses: rea
       eliminate: d.eliminate,
       place: d.place,
       probe: d.probe,
+      chain: d.chain?.flatMap((s) => (s.place === undefined ? [] : [s.place])),
       message: explain(ctx, d),
     }
   }
