@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed } from 'vue'
 import CrownIcon from './CrownIcon.vue'
-import { DIFFICULTIES, type Difficulty } from '../engine/types'
+import { DIFFICULTIES, DIFFICULTY_LABELS as LABELS, type Difficulty } from '../engine/types'
 
 const props = defineProps<{
   eyebrow: string
@@ -18,13 +18,6 @@ const props = defineProps<{
 }>()
 defineEmits<{ levels: [] }>()
 
-const LABELS: Record<Difficulty, string> = {
-  intro: 'Intro',
-  easy: 'Easy',
-  medium: 'Medium',
-  hard: 'Hard',
-  expert: 'Expert',
-}
 const rank = computed(() => (props.difficulty ? DIFFICULTIES.indexOf(props.difficulty) + 1 : 0))
 </script>
 
@@ -53,7 +46,7 @@ const rank = computed(() => (props.difficulty ? DIFFICULTIES.indexOf(props.diffi
     </button>
     <div v-if="difficulty" class="difficulty" :aria-label="`Difficulty: ${LABELS[difficulty]}`">
       <span class="dots" aria-hidden="true">
-        <span v-for="i in 5" :key="i" class="dot" :class="{ on: i <= rank }" />
+        <span v-for="i in DIFFICULTIES.length" :key="i" class="dot" :class="{ on: i <= rank }" />
       </span>
       <span class="difficulty-label">{{ LABELS[difficulty] }}</span>
     </div>

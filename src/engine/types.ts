@@ -1,6 +1,16 @@
 /** Difficulty labels, ordered from easiest to hardest. */
-export const DIFFICULTIES = ['intro', 'easy', 'medium', 'hard', 'expert'] as const
+export const DIFFICULTIES = ['intro', 'easy', 'medium', 'hard', 'expert', 'master'] as const
 export type Difficulty = (typeof DIFFICULTIES)[number]
+
+/** Display names for the labels. */
+export const DIFFICULTY_LABELS: Record<Difficulty, string> = {
+  intro: 'Intro',
+  easy: 'Easy',
+  medium: 'Medium',
+  hard: 'Hard',
+  expert: 'Expert',
+  master: 'Master',
+}
 
 export function difficultyRank(d: Difficulty): number {
   return DIFFICULTIES.indexOf(d)

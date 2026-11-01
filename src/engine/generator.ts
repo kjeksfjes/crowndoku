@@ -10,7 +10,7 @@ import { labelFor } from './difficulty'
  * Bump whenever a change alters which puzzle a given (seed, size, difficulty)
  * produces. Saved games carry the version they were generated with.
  */
-export const GENERATOR_VERSION = 3
+export const GENERATOR_VERSION = 4
 
 export const MIN_SIZE = 4
 export const MAX_SIZE = 12
@@ -50,7 +50,8 @@ const DEFAULT_ATTEMPTS: Record<Difficulty, number> = {
   easy: 60,
   medium: 120,
   hard: 200,
-  expert: 600,
+  expert: 1000,
+  master: 600,
 }
 
 /** Step A: one crown per row and column, none touching. Randomised backtracking. */

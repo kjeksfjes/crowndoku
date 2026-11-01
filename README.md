@@ -107,11 +107,12 @@ The label (`difficulty.ts`) comes from the hardest technique needed and how ofte
 | easy | at most 2 (≤ 6×6) or 3 neighborhood steps, no group reasoning |
 | medium | at most 6 neighborhood steps and at most one hall set, of two units |
 | hard | more neighborhood steps, a hidden one, several hall sets, or a hall set of three |
-| expert | at least one forcing step, or a hall set of four or more |
+| expert | a hall set of four or more |
+| master | at least one forcing step |
 
-This is a documented approximation of human difficulty. Neighborhood steps are weighed by how *visible* they are, and forcing steps by their chain length (recorded as `longestChain`, not yet used for the label); a hall set counts the same however spread out it is. New techniques slot into `FINDERS` in `logic.ts`, and thresholds were tuned with `npm run bench`.
+This is a documented approximation of human difficulty. Neighborhood steps are weighed by how *visible* they are, and forcing steps by their chain length (recorded as `longestChain`; any forcing step makes a puzzle master, however short its chain); a hall set counts the same however spread out it is. New techniques slot into `FINDERS` in `logic.ts`, and thresholds were tuned with `npm run bench`.
 
-**Progression** (`progression.ts`): 5×5 intro → 6×6 intro → 6/7 easy → 7×7 easy with medium every third level from 16 → 8×8 medium from 25 → 8/9 medium from 35 → 8×8 hard and 9×9 medium from 45 → 9×9 hard and medium alternating from 60 → expert every fifth level from 80 → from level 100 a mix of 9×9 and 10×10 hard/expert → from level 130 four expert levels in five → from level 180 expert throughout, mostly 10×10, with one hard breather in six, repeating forever. Each stage cycles a short pattern with breather levels. Boards stop at 10×10 because an 11×11 expert puzzle takes about ten times longer to generate (median 0.5 s, up to 3 s on a fast laptop), too slow for cold loads on a phone. Level seeds are `mixSeed(salt, level)`, so level *n* is the same puzzle for everyone.
+**Progression** (`progression.ts`): 5×5 intro → 6×6 intro → 6/7 easy → 7×7 easy with medium every third level from 16 → 8×8 medium from 25 → 8/9 medium from 35 → 8×8 hard and 9×9 medium from 45 → 9×9 hard and medium alternating from 60 → expert every fifth level from 80 → from level 100 a mix of 9×9 and 10×10 hard/expert → from level 130 three expert levels and one master in five → from level 180 expert and master (two in six) throughout, mostly 10×10, with one hard breather in six, repeating forever. Each stage cycles a short pattern with breather levels. Boards stop at 10×10 because an 11×11 expert puzzle takes about ten times longer to generate (median 0.5 s, up to 3 s on a fast laptop), too slow for cold loads on a phone. Level seeds are `mixSeed(salt, level)`, so level *n* is the same puzzle for everyone.
 
 ## Hints
 
@@ -131,6 +132,6 @@ Every effect is synthesised with the Web Audio API in a wood-and-felt palette: a
 - **WebKit not tested automatically:** the Playwright WebKit browser isn't installed here, so touch is covered by Chrome's mobile emulation and real CDP touch events. Real-device testing on iPhone is still worth doing.
 - **Color-only by default:** with Region spacing off, regions are distinguished by color alone. Region spacing is the non-color alternative.
 - **No dark theme yet.** The palette is tuned for a warm light theme.
-- **Generation time on slow devices:** the worst level seen took about 0.6 s on a laptop. A low-end phone may take a few seconds for an occasional 10×10 expert level, but this happens in the worker, usually while you solve the previous level, and a spinner covers any wait.
-- **Difficulty is an approximation:** see above. Expert puzzles depend on forcing steps or large hall sets, which are rare on small boards, so expert appears only from 9×9.
+- **Generation time on slow devices:** the worst level seen took about 0.6 s on a laptop. A low-end phone may take a few seconds for an occasional 9×9 or 10×10 expert level, but this happens in the worker, usually while you solve the previous level, and a spinner covers any wait.
+- **Difficulty is an approximation:** see above. Expert puzzles depend on hall sets of four or more regions, which are rare on small boards, so expert and master appear only from 9×9.
 - **Undo history** is capped at 400 steps per level.

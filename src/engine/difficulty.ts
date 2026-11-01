@@ -4,7 +4,7 @@ import type { Difficulty, DifficultyRating } from './types'
 const easyNeighborhood = (size: number) => (size <= 6 ? 2 : 3)
 /** Most neighborhood steps a medium puzzle may need. */
 const MEDIUM_NEIGHBORHOOD = 6
-/** Hall sets this large (or larger) are very hard to spot and count as expert. */
+/** Hall sets this large (or larger) are very hard to spot and count as expert. Provisional for five or more, which no one has played yet. */
 const EXPERT_HALL_SET = 4
 
 /**
@@ -21,12 +21,14 @@ const EXPERT_HALL_SET = 4
  *  medium – up to six neighborhood steps and at most one hall set of two
  *  hard   – more neighborhood steps, a hidden one (see `Reach` in logic.ts),
  *           several hall sets, or a hall set of three
- *  expert – a forcing argument (assume, propagate, find a contradiction), or a
- *           hall set of four or more
+ *  expert – a hall set of four or more
+ *  master – a forcing argument (assume, propagate, find a contradiction), of
+ *           any length
  */
 export function labelFor(size: number, rating: DifficultyRating): Difficulty {
   const { counts, largestHallSet, hiddenNeighborhood } = rating
-  if (counts.forcing > 0 || largestHallSet >= EXPERT_HALL_SET) return 'expert'
+  if (counts.forcing > 0) return 'master'
+  if (largestHallSet >= EXPERT_HALL_SET) return 'expert'
   if (hiddenNeighborhood > 0 || counts.hallSet > 1 || largestHallSet > 2 || counts.neighborhood > MEDIUM_NEIGHBORHOOD) return 'hard'
   if (counts.hallSet === 1) return 'medium'
   if (size <= 6 && counts.neighborhood <= 1) return 'intro'

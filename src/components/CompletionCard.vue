@@ -2,6 +2,7 @@
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import type { CompletedLevel } from '../game/persistence'
 import type { LevelConfig } from '../engine/progression'
+import { DIFFICULTY_LABELS as LABELS } from '../engine/types'
 import { ratingFor } from '../game/rating'
 import { sound } from '../game/audio'
 import { FLIGHT_MS, finale, finaleTimeline } from '../game/finale'
@@ -30,7 +31,6 @@ const TAGLINES = {
   1: 'Solved! Fewer slips earn more crowns.',
 }
 const HEADINGS: Partial<Record<typeof props.mode, string>> = { custom: 'Puzzle complete', daily: 'Daily puzzle complete' }
-const LABELS = { intro: 'Intro', easy: 'Easy', medium: 'Medium', hard: 'Hard', expert: 'Expert' }
 
 /**
  * The three crown slots: the middle one upright, the outer two smaller and

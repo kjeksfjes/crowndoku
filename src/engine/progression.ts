@@ -32,13 +32,14 @@ const STAGES: Stage[] = [
   { from: 35, pattern: [[8, 'medium'], [9, 'medium'], [8, 'easy']] },
   { from: 45, pattern: [[8, 'hard'], [9, 'medium'], [9, 'medium']] },
   { from: 60, pattern: [[9, 'hard'], [9, 'medium']] },
-  // Expert needs forcing steps, which are rare below 9×9.
+  // Expert needs a hall set of four regions, which is rare below 9×9.
   { from: 80, pattern: [[9, 'hard'], [9, 'hard'], [9, 'expert'], [9, 'medium'], [10, 'hard']] },
   { from: 100, pattern: [[9, 'hard'], [9, 'expert'], [10, 'hard'], [9, 'hard'], [10, 'expert']] },
-  { from: 130, pattern: [[10, 'expert'], [9, 'expert'], [10, 'expert'], [9, 'hard'], [10, 'expert']] },
-  // Expert from here on, but for one hard breather in six. Boards stop at
-  // 10×10: an 11×11 expert puzzle takes about ten times longer to generate.
-  { from: 180, pattern: [[10, 'expert'], [10, 'expert'], [9, 'expert'], [10, 'expert'], [10, 'expert'], [10, 'hard']] },
+  // Master is the occasional peak: one level in five, then two in six.
+  { from: 130, pattern: [[10, 'expert'], [9, 'expert'], [10, 'master'], [9, 'hard'], [10, 'expert']] },
+  // Expert and master from here on, but for one hard breather in six. Boards
+  // stop at 10×10: an 11×11 expert puzzle takes about ten times longer to generate.
+  { from: 180, pattern: [[10, 'expert'], [10, 'master'], [9, 'expert'], [10, 'expert'], [10, 'master'], [10, 'hard']] },
 ]
 
 export function levelConfig(level: number): LevelConfig {

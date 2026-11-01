@@ -6,7 +6,7 @@ import { useGame } from '../game/store'
 import { ratingFor } from '../game/rating'
 import { shortDate } from '../game/daily'
 import { levelConfig } from '../engine/progression'
-import { DIFFICULTIES } from '../engine/types'
+import { DIFFICULTIES, DIFFICULTY_LABELS } from '../engine/types'
 
 const props = defineProps<{ open: boolean }>()
 const emit = defineEmits<{ close: [] }>()
@@ -38,7 +38,6 @@ const dailyTime = computed(() => {
   const s = Math.round((daily.value.record?.timeMs ?? 0) / 1000)
   return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`
 })
-const DIFFICULTY_LABELS = { intro: 'Intro', easy: 'Easy', medium: 'Medium', hard: 'Hard', expert: 'Expert' }
 
 function playDaily() {
   emit('close')
@@ -90,7 +89,7 @@ function choose(n: number) {
     <div ref="list">
       <section v-for="g in groups" :key="g.difficulty" class="group" :aria-labelledby="`group-${g.difficulty}`">
         <h3 :id="`group-${g.difficulty}`" class="group-head">
-          <span class="dots" aria-hidden="true"><span v-for="i in 5" :key="i" class="dot" :class="{ on: i <= g.rank }" /></span>
+          <span class="dots" aria-hidden="true"><span v-for="i in DIFFICULTIES.length" :key="i" class="dot" :class="{ on: i <= g.rank }" /></span>
           {{ DIFFICULTY_LABELS[g.difficulty] }}
           <span class="group-count">{{ g.levels.length }} {{ g.levels.length === 1 ? 'level' : 'levels' }}</span>
         </h3>
