@@ -44,7 +44,7 @@ const info = computed(() => {
   if (!p || !g) return null
   const counts = (Object.keys(TECHNIQUE_NAMES) as Technique[])
     .filter((t) => p.rating.counts[t] > 0)
-    .map((t) => `${TECHNIQUE_NAMES[t]} ×${p.rating.counts[t]}`)
+    .map((t) => `${TECHNIQUE_NAMES[t]} ×${p.rating.counts[t]}${t === 'hallSet' ? ` (largest ${p.rating.largestHallSet})` : t === 'neighborhood' && p.rating.hiddenNeighborhood ? ` (${p.rating.hiddenNeighborhood} hidden)` : ''}`)
     .join(', ')
   return {
     head: `${p.size}×${p.size} · seed ${p.seed} · ${g.attempts} ${g.attempts === 1 ? 'attempt' : 'attempts'}`,

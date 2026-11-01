@@ -59,8 +59,16 @@ function explain(ctx: LogicContext, d: Deduction): string {
       const line = unitName(ctx, from)
       return `Every open cell in ${line} (highlighted) belongs to the same region. That region's crown has to be in ${line}, so its marked cells elsewhere can be crossed out.`
     }
-    case 'neighborhood':
-      return `A crown on the marked cell would rule out every open cell in ${unitName(ctx, d.units[0])}. So the marked cell can be crossed out.`
+    case 'neighborhood': {
+      const unit = unitName(ctx, d.units[0])
+      const why =
+        d.reach === 'touch'
+          ? `would touch every open cell in ${unit}`
+          : d.reach === 'line'
+            ? `would touch, or share a row or column with, every open cell in ${unit}`
+            : `would rule out every open cell in ${unit}: some by touching or lining up with them, the rest because they share its region`
+      return `A crown on the marked cell ${why}. That leaves ${unit} no room for its crown, so the marked cell can be crossed out.`
+    }
     case 'hallSet': {
       const k = d.units.length
       if (unitKind(ctx, d.units[0]) === 'region') {

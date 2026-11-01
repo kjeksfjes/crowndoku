@@ -85,7 +85,7 @@ The layers depend one way: `engine` knows nothing about the game, `game/session`
 
 If no attempt matches the requested difficulty, the closest valid puzzle is returned with its **true** label and `fallback: true`. If no valid puzzle was produced at all, a `GenerationError` is thrown, and `generateLevel` then tries up to three derived backup seeds (still deterministic). `generatePuzzle` also accepts an optional `timeLimitMs`, but the game doesn't use it: a wall-clock limit would make the puzzle depend on device speed, and the fixed attempt budget already bounds the work.
 
-Typical cost: 0.3 ms per attempt at 5×5 and about 2 ms at 10×10. Levels 1–260 all generate at their target difficulty with zero fallbacks; the slowest took about 0.6 s, in the worker, usually prefetched while you solve the previous level.
+Typical cost: 0.3 ms per attempt at 5×5 and about 2 ms at 10×10. Levels 1–260 all generate at their target difficulty with zero fallbacks; the slowest took about 0.2 s on a laptop, in the worker, usually prefetched while you solve the previous level.
 
 `GENERATOR_VERSION` must be bumped whenever a change alters output. Saves record the version; a save from another version starts that level fresh instead of restoring marks onto a different board. While a level is still loading, the pending save is kept, and saves are deferred until a drag finishes.
 
@@ -95,7 +95,7 @@ Typical cost: 0.3 ms per attempt at 5×5 and about 2 ms at 10×10. Levels 1–26
 
 1. **single** – a row, column or region has one open cell left.
 2. **confinement** – a region's open cells lie in one row/column (so the rest of that line is out), or a line's open cells lie in one region (so the rest of that region is out).
-3. **neighborhood** – a crown on a cell would wipe out every open cell of another row, column or region, so that cell is out.
+3. **neighborhood** – a crown on a cell would wipe out every open cell of another row, column or region, so that cell is out. The solver takes the most visible one: a probe that *touches* every wiped-out cell beats one that also *lines up* with some, which beats one that needs its own *region*; then fewer cells win. A step that needs the region, or lines up across more than three cells, is *hidden* and only used once no two-unit hall set is left.
 4. **hallSet** – *k* regions whose open cells fit in *k* rows (or columns) own those lines, so everything else in them is out. The same applies in mirror form. Only *k* ≤ half the open units is searched, because a group of size *k* in one direction is the complement of a group of size *m − k* in the other.
 5. **forcing** – assume a crown, propagate techniques 1–4, find a contradiction, and so eliminate the cell.
 
@@ -105,13 +105,13 @@ The label (`difficulty.ts`) comes from the hardest technique needed and how ofte
 | --- | --- |
 | intro | ≤ 6×6, singles and confinement, at most one neighborhood step |
 | easy | at most 2 (≤ 6×6) or 3 neighborhood steps, no group reasoning |
-| medium | more neighborhood steps, or one hall set on a board below 8×8 |
-| hard | hall sets |
-| expert | at least one forcing step |
+| medium | at most 6 neighborhood steps and at most one hall set, of two units |
+| hard | more neighborhood steps, a hidden one, several hall sets, or a hall set of three |
+| expert | at least one forcing step, or a hall set of four or more |
 
-This is a documented approximation of human difficulty. It ignores how *visible* a deduction is (a neighborhood step on a 2-cell region is easier to spot than on a sprawling one). New techniques slot into `FINDERS` in `logic.ts`, and thresholds were tuned with `npm run bench`.
+This is a documented approximation of human difficulty. Only neighborhood steps are weighed by how *visible* they are; a hall set or a forcing step counts the same however spread out it is. New techniques slot into `FINDERS` in `logic.ts`, and thresholds were tuned with `npm run bench`.
 
-**Progression** (`progression.ts`): 5×5 intro → 6×6 intro → 6/7 easy → 7×7 medium → 8×8 medium → 8×8 hard / 9×9 medium → 9×9 hard with expert every fifth level → from level 60 a mix of 9×9 and 10×10 hard/expert → from level 100 four expert levels in five → from level 150 expert throughout, mostly 10×10, with one hard breather in six, repeating forever. Each stage cycles a short pattern with breather levels. Boards stop at 10×10 because an 11×11 expert puzzle takes about ten times longer to generate (median 0.5 s, up to 3 s on a fast laptop), too slow for cold loads on a phone. Level seeds are `mixSeed(salt, level)`, so level *n* is the same puzzle for everyone.
+**Progression** (`progression.ts`): 5×5 intro → 6×6 intro → 6/7 easy → 7×7 easy with medium every third level from 16 → 8×8 medium from 25 → 8/9 medium from 35 → 8×8 hard and 9×9 medium from 45 → 9×9 hard and medium alternating from 60 → expert every fifth level from 80 → from level 100 a mix of 9×9 and 10×10 hard/expert → from level 130 four expert levels in five → from level 180 expert throughout, mostly 10×10, with one hard breather in six, repeating forever. Each stage cycles a short pattern with breather levels. Boards stop at 10×10 because an 11×11 expert puzzle takes about ten times longer to generate (median 0.5 s, up to 3 s on a fast laptop), too slow for cold loads on a phone. Level seeds are `mixSeed(salt, level)`, so level *n* is the same puzzle for everyone.
 
 ## Hints
 

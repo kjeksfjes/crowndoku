@@ -14,7 +14,9 @@ import { neighbors8, regionCells } from './rules'
  *                     rest of that row/column is out), or a row's/column's open
  *                     cells all lie in one region (so the rest of that region is out).
  *  3. neighborhood  – a crown on a cell would wipe out every open cell of some
- *                     other row, column or region, so that cell is out.
+ *                     other row, column or region, so that cell is out. The
+ *                     most visible one is chosen (see `Reach`); a hidden one
+ *                     is only used once no two-unit hall set is left.
  *  4. hallSet       – k regions whose open cells fit inside k rows (or columns)
  *                     own those rows; everything else in them is out. Also the
  *                     mirror: k rows confined to k regions.
@@ -35,6 +37,16 @@ const TECHNIQUE_WEIGHT: Record<Technique, number> = {
 
 export type UnitKind = 'row' | 'column' | 'region'
 
+/**
+ * How a neighborhood probe reaches the cells it wipes out, easiest to see first:
+ * it touches all of them; some share its row or column instead; or some are
+ * only out because they belong to its region.
+ */
+export type Reach = 'touch' | 'line' | 'region'
+const REACHES: Reach[] = ['touch', 'line', 'region']
+/** Most cells a touch-or-line wipe-out may span and still count as visible. */
+const VISIBLE_LINE_CELLS = 3
+
 export interface Deduction {
   technique: Technique
   /** Cell that must hold a crown. */
@@ -47,6 +59,10 @@ export interface Deduction {
   targetUnits?: number[]
   /** For neighborhood/forcing: the cell being tested. */
   probe?: number
+  /** For neighborhood: how the probe reaches the wiped-out cells. */
+  reach?: Reach
+  /** For neighborhood: too spread out to spot at a glance. */
+  hidden?: boolean
 }
 
 export interface LogicContext {
@@ -191,22 +207,48 @@ function findConfinement(ctx: LogicContext, state: LogicState): Deduction | null
   return null
 }
 
-function findNeighborhood(ctx: LogicContext, state: LogicState): Deduction | null {
+/**
+ * The most visible neighborhood deduction: closest reach first, then the
+ * fewest wiped-out cells. With `visibleOnly`, hidden ones are skipped.
+ */
+function findNeighborhood(ctx: LogicContext, state: LogicState, visibleOnly: boolean): Deduction | null {
   const n = ctx.size
   const open: number[][] = ctx.unitCells.map((_, u) => (state.done[u] ? [] : openCells(ctx, state, u)))
+  let best: { cell: number; unit: number; reach: number; size: number } | null = null
   for (let cell = 0; cell < n * n; cell++) {
     if (!state.cand[cell]) continue
-    const wiped = new Set(crownEliminations(ctx, state, cell))
+    const touch = new Set(neighbors8(cell, n))
     const own = ctx.cellUnits[cell]
     for (let u = 0; u < ctx.unitCells.length; u++) {
-      if (state.done[u] || own.includes(u)) continue
-      if (open[u].every((c) => wiped.has(c))) {
-        return { technique: 'neighborhood', eliminate: [cell], units: [u], probe: cell }
+      if (!open[u].length || own.includes(u)) continue
+      let reach = 0
+      for (const c of open[u]) {
+        const units = ctx.cellUnits[c]
+        const r = touch.has(c) ? 0 : units[0] === own[0] || units[1] === own[1] ? 1 : units[2] === own[2] ? 2 : -1
+        if (r < 0) {
+          reach = -1
+          break
+        }
+        reach = Math.max(reach, r)
       }
+      if (reach < 0) continue
+      const size = open[u].length
+      if (visibleOnly && isHidden(reach, size)) continue
+      if (!best || reach < best.reach || (reach === best.reach && size < best.size)) best = { cell, unit: u, reach, size }
     }
   }
-  return null
+  if (!best) return null
+  return {
+    technique: 'neighborhood',
+    eliminate: [best.cell],
+    units: [best.unit],
+    probe: best.cell,
+    reach: REACHES[best.reach],
+    hidden: isHidden(best.reach, best.size),
+  }
 }
+
+const isHidden = (reach: number, size: number) => reach === 2 || (reach === 1 && size > VISIBLE_LINE_CELLS)
 
 function* combinations(items: readonly number[], k: number, start = 0, acc: number[] = []): Generator<number[]> {
   if (acc.length === k) {
@@ -220,7 +262,8 @@ function* combinations(items: readonly number[], k: number, start = 0, acc: numb
   }
 }
 
-function findHallSet(ctx: LogicContext, state: LogicState): Deduction | null {
+/** Hall sets of `minK` to `maxK` units (capped at half the open units). */
+function findHallSet(ctx: LogicContext, state: LogicState, minK: number, maxK: number): Deduction | null {
   const n = ctx.size
   // Groups: k units of kind A whose open cells span exactly k units of kind B.
   // Then those k B-units belong to the A-group; other A cells inside them are out.
@@ -235,8 +278,8 @@ function findHallSet(ctx: LogicContext, state: LogicState): Deduction | null {
   for (const [a, b] of pairs) {
     const aUnits = Array.from({ length: n }, (_, i) => a * n + i).filter((u) => !state.done[u])
     const masks = new Map(aUnits.map((u) => [u, unitMask(ctx, openCells(ctx, state, u), b)]))
-    const maxK = Math.floor(aUnits.length / 2)
-    for (let k = 2; k <= maxK; k++) {
+    const kMax = Math.min(maxK, Math.floor(aUnits.length / 2))
+    for (let k = minK; k <= kMax; k++) {
       for (const group of combinations(aUnits, k)) {
         let mask = 0
         for (const u of group) mask |= masks.get(u)!
@@ -255,7 +298,18 @@ function findHallSet(ctx: LogicContext, state: LogicState): Deduction | null {
 }
 
 type Finder = (ctx: LogicContext, state: LogicState) => Deduction | null
-const BASIC_FINDERS: Finder[] = [findSingle, findConfinement, findNeighborhood, findHallSet]
+/**
+ * Techniques 1–4, easiest first. Hidden neighborhood steps rank between
+ * two-unit hall sets and larger ones, which are harder to spot than either.
+ */
+const BASIC_FINDERS: Finder[] = [
+  findSingle,
+  findConfinement,
+  (ctx, state) => findNeighborhood(ctx, state, true),
+  (ctx, state) => findHallSet(ctx, state, 2, 2),
+  (ctx, state) => findNeighborhood(ctx, state, false),
+  (ctx, state) => findHallSet(ctx, state, 3, Infinity),
+]
 
 /** Propagates techniques 1–4. Returns false on contradiction. */
 function propagate(ctx: LogicContext, state: LogicState): boolean {
@@ -303,6 +357,8 @@ export function solveLogically(board: Board): LogicalSolveResult {
   const state = createState(ctx)
   const counts: Record<Technique, number> = { single: 0, confinement: 0, neighborhood: 0, hallSet: 0, forcing: 0 }
   let hardest = 0
+  let largestHallSet = 0
+  let hiddenNeighborhood = 0
   let solved = false
   for (;;) {
     if (isSolved(ctx, state)) {
@@ -314,9 +370,11 @@ export function solveLogically(board: Board): LogicalSolveResult {
     if (!d) break
     counts[d.technique]++
     hardest = Math.max(hardest, TECHNIQUES.indexOf(d.technique))
+    if (d.technique === 'hallSet') largestHallSet = Math.max(largestHallSet, d.units.length)
+    if (d.hidden) hiddenNeighborhood++
     applyDeduction(ctx, state, d)
   }
   const score = TECHNIQUES.reduce((sum, t) => sum + counts[t] * TECHNIQUE_WEIGHT[t], 0)
   const crowns = [...state.crown.keys()].filter((c) => state.crown[c])
-  return { solved, rating: { hardest: TECHNIQUES[hardest], counts, score }, crowns }
+  return { solved, rating: { hardest: TECHNIQUES[hardest], counts, largestHallSet, hiddenNeighborhood, score }, crowns }
 }

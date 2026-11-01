@@ -27,15 +27,18 @@ const STAGES: Stage[] = [
   { from: 1, pattern: [[5, 'intro']] },
   { from: 4, pattern: [[6, 'intro']] },
   { from: 8, pattern: [[6, 'easy'], [7, 'easy']] },
-  { from: 14, pattern: [[7, 'easy'], [7, 'medium'], [7, 'medium']] },
-  { from: 20, pattern: [[8, 'medium'], [8, 'medium'], [8, 'easy']] },
-  { from: 30, pattern: [[8, 'hard'], [9, 'medium'], [8, 'hard']] },
-  { from: 40, pattern: [[9, 'hard'], [9, 'hard'], [9, 'medium'], [9, 'hard'], [9, 'expert']] },
-  { from: 60, pattern: [[9, 'hard'], [9, 'expert'], [10, 'hard'], [9, 'hard'], [10, 'expert']] },
-  { from: 100, pattern: [[10, 'expert'], [9, 'expert'], [10, 'expert'], [9, 'hard'], [10, 'expert']] },
+  { from: 16, pattern: [[7, 'easy'], [7, 'easy'], [7, 'medium']] },
+  { from: 25, pattern: [[8, 'easy'], [8, 'medium'], [8, 'medium']] },
+  { from: 35, pattern: [[8, 'medium'], [9, 'medium'], [8, 'easy']] },
+  { from: 45, pattern: [[8, 'hard'], [9, 'medium'], [9, 'medium']] },
+  { from: 60, pattern: [[9, 'hard'], [9, 'medium']] },
+  // Expert needs forcing steps, which are rare below 9×9.
+  { from: 80, pattern: [[9, 'hard'], [9, 'hard'], [9, 'expert'], [9, 'medium'], [10, 'hard']] },
+  { from: 100, pattern: [[9, 'hard'], [9, 'expert'], [10, 'hard'], [9, 'hard'], [10, 'expert']] },
+  { from: 130, pattern: [[10, 'expert'], [9, 'expert'], [10, 'expert'], [9, 'hard'], [10, 'expert']] },
   // Expert from here on, but for one hard breather in six. Boards stop at
   // 10×10: an 11×11 expert puzzle takes about ten times longer to generate.
-  { from: 150, pattern: [[10, 'expert'], [10, 'expert'], [9, 'expert'], [10, 'expert'], [10, 'expert'], [10, 'hard']] },
+  { from: 180, pattern: [[10, 'expert'], [10, 'expert'], [9, 'expert'], [10, 'expert'], [10, 'expert'], [10, 'hard']] },
 ]
 
 export function levelConfig(level: number): LevelConfig {

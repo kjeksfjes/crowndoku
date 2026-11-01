@@ -1,24 +1,34 @@
 import type { Difficulty, DifficultyRating } from './types'
 
+/** Most neighborhood steps an easy puzzle may need, by board size. */
+const easyNeighborhood = (size: number) => (size <= 6 ? 2 : 3)
+/** Most neighborhood steps a medium puzzle may need. */
+const MEDIUM_NEIGHBORHOOD = 6
+/** Hall sets this large (or larger) are very hard to spot and count as expert. */
+const EXPERT_HALL_SET = 4
+
 /**
  * Maps a logical rating to a label.
  *
  * The hardest required technique sets the band; within a band, how often the
  * player has to fall back on it decides the step. Thresholds were tuned
- * against generator surveys (`npm run bench`) so that every label used by the
- * progression has a healthy supply at its board sizes.
+ * against generator surveys (`npm run bench`) so that each label is a clear
+ * step up from the one before and every label used by the progression has a
+ * healthy supply at its board sizes.
  *
  *  intro  – singles and confinement only (at most one neighborhood step), ≤ 6×6
  *  easy   – a few neighborhood steps, no group reasoning
- *  medium – many neighborhood steps, or one hall set on a small board
- *  hard   – hall sets (groups of regions locked into rows/columns)
- *  expert – needs a forcing argument (assume, propagate, find a contradiction)
+ *  medium – up to six neighborhood steps and at most one hall set of two
+ *  hard   – more neighborhood steps, a hidden one (see `Reach` in logic.ts),
+ *           several hall sets, or a hall set of three
+ *  expert – a forcing argument (assume, propagate, find a contradiction), or a
+ *           hall set of four or more
  */
 export function labelFor(size: number, rating: DifficultyRating): Difficulty {
-  const { counts } = rating
-  if (counts.forcing > 0) return 'expert'
-  if (counts.hallSet > 0) return counts.hallSet >= 2 || size >= 8 ? 'hard' : 'medium'
-  const neighborhoodBudget = size <= 6 ? 2 : 3
+  const { counts, largestHallSet, hiddenNeighborhood } = rating
+  if (counts.forcing > 0 || largestHallSet >= EXPERT_HALL_SET) return 'expert'
+  if (hiddenNeighborhood > 0 || counts.hallSet > 1 || largestHallSet > 2 || counts.neighborhood > MEDIUM_NEIGHBORHOOD) return 'hard'
+  if (counts.hallSet === 1) return 'medium'
   if (size <= 6 && counts.neighborhood <= 1) return 'intro'
-  return counts.neighborhood <= neighborhoodBudget ? 'easy' : 'medium'
+  return counts.neighborhood <= easyNeighborhood(size) ? 'easy' : 'medium'
 }

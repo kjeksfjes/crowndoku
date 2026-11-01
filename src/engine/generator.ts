@@ -10,7 +10,7 @@ import { labelFor } from './difficulty'
  * Bump whenever a change alters which puzzle a given (seed, size, difficulty)
  * produces. Saved games carry the version they were generated with.
  */
-export const GENERATOR_VERSION = 1
+export const GENERATOR_VERSION = 2
 
 export const MIN_SIZE = 4
 export const MAX_SIZE = 12

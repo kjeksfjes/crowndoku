@@ -33,6 +33,10 @@ export interface DifficultyRating {
   hardest: Technique
   /** How many times each technique was applied. */
   counts: Record<Technique, number>
+  /** Most units locked together by a single hall set (0 if none was needed). */
+  largestHallSet: number
+  /** Neighborhood steps too spread out to spot at a glance. */
+  hiddenNeighborhood: number
   /** Weighted sum, useful for ranking puzzles within the same label. */
   score: number
 }
