@@ -18,14 +18,25 @@ const levels = computed(() => {
   return Array.from({ length: current }, (_, i) => {
     const n = i + 1
     const record = game.completedByLevel.value.get(n)
-    return { n, difficulty: levelConfig(n).difficulty, crowns: record ? ratingFor(record.mistakes, record.hints) : 0, current: n === current }
+    const { size, difficulty } = levelConfig(n)
+    return { n, size, difficulty, rank: DIFFICULTIES.indexOf(difficulty) + 1, crowns: record ? ratingFor(record.mistakes, record.hints) : 0, current: n === current }
   })
 })
-/** Reached levels by difficulty, easiest first. The progression mixes difficulties, so a group's numbers can skip. */
-const groups = computed(() =>
-  DIFFICULTIES.map((difficulty, i) => ({ difficulty, rank: i + 1, levels: levels.value.filter((l) => l.difficulty === difficulty) })).filter(
-    (g) => g.levels.length > 0,
-  ),
+const BLOCK = 10
+/** Reached levels in order, in blocks of ten. Each tile shows its own difficulty, since the progression mixes them. */
+const blocks = computed(() =>
+  Array.from({ length: Math.ceil(levels.value.length / BLOCK) }, (_, b) => {
+    const ls = levels.value.slice(b * BLOCK, (b + 1) * BLOCK)
+    const solvedHere = ls.filter((l) => l.crowns > 0)
+    return {
+      first: b * BLOCK + 1,
+      last: (b + 1) * BLOCK,
+      sizes: [...new Set(ls.map((l) => l.size))].sort((a, b) => a - b).map((s) => `${s}×${s}`).join(' · '),
+      crowns: solvedHere.reduce((sum, l) => sum + l.crowns, 0),
+      possible: solvedHere.length * 3,
+      levels: ls,
+    }
+  }),
 )
 const solved = computed(() => levels.value.filter((l) => l.crowns > 0))
 const perfect = computed(() => solved.value.filter((l) => l.crowns === 3).length)
@@ -87,23 +98,30 @@ function choose(n: number) {
       {{ solved.length }} solved · {{ perfect }} with all three crowns. Replay any level to earn more crowns.
     </p>
     <div ref="list">
-      <section v-for="g in groups" :key="g.difficulty" class="group" :aria-labelledby="`group-${g.difficulty}`">
-        <h3 :id="`group-${g.difficulty}`" class="group-head">
-          <span class="dots" aria-hidden="true"><span v-for="i in DIFFICULTIES.length" :key="i" class="dot" :class="{ on: i <= g.rank }" /></span>
-          {{ DIFFICULTY_LABELS[g.difficulty] }}
-          <span class="group-count">{{ g.levels.length }} {{ g.levels.length === 1 ? 'level' : 'levels' }}</span>
+      <section v-for="b in blocks" :key="b.first" class="group" :aria-labelledby="`block-${b.first}`">
+        <h3 :id="`block-${b.first}`" class="group-head">
+          Levels {{ b.first }}–{{ b.last }}
+          <span class="group-sizes">{{ b.sizes }}</span>
+          <span v-if="b.possible" class="group-crowns" :aria-label="`${b.crowns} of ${b.possible} crowns`">
+            <CrownIcon class="mini" />{{ b.crowns }}/{{ b.possible }}
+          </span>
         </h3>
         <ol class="grid">
-          <li v-for="l in g.levels" :key="l.n">
+          <li v-for="l in b.levels" :key="l.n">
             <button
               type="button"
               class="level"
               :class="{ 'is-current': l.current, 'is-playing': l.n === playing }"
-              :aria-label="l.current ? `Level ${l.n}, current level` : `Level ${l.n}, ${l.crowns} of 3 crowns, replay`"
+              :aria-label="
+                l.current
+                  ? `Level ${l.n}, ${DIFFICULTY_LABELS[l.difficulty]}, current level`
+                  : `Level ${l.n}, ${DIFFICULTY_LABELS[l.difficulty]}, ${l.crowns} of 3 crowns, replay`
+              "
               :data-level="l.n"
               data-sound="none"
               @click="choose(l.n)"
             >
+              <span class="dots" aria-hidden="true"><span v-for="i in DIFFICULTIES.length" :key="i" class="dot" :class="{ on: i <= l.rank }" /></span>
               <span class="num">{{ l.n }}</span>
               <span v-if="l.current" class="now">Now</span>
               <span v-else class="crowns" aria-hidden="true">
@@ -200,32 +218,46 @@ button.daily:active {
 .group + .group {
   margin-top: 10px;
 }
-.group-count {
-  margin-left: auto;
+.group-sizes {
   letter-spacing: 0.04em;
   text-transform: none;
   font-weight: 600;
   color: var(--ink-faint);
 }
+.group-crowns {
+  margin-left: auto;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  letter-spacing: 0.04em;
+  font-weight: 700;
+}
 .dots {
   display: flex;
-  gap: 3px;
+  gap: 2px;
 }
 .dot {
-  width: 6px;
-  height: 6px;
+  width: 4px;
+  height: 4px;
   border-radius: 50%;
   background: var(--line);
 }
 .dot.on {
   background: var(--gold);
 }
+.is-current .dot {
+  background: color-mix(in srgb, var(--gold-ink) 20%, transparent);
+}
+.is-current .dot.on {
+  background: var(--gold-ink);
+}
 .grid {
   list-style: none;
   margin: 0;
   padding: 0;
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(68px, 1fr));
+  /* Five across, so a block of ten is two full rows. */
+  grid-template-columns: repeat(5, 1fr);
   gap: 8px;
 }
 .level {
@@ -239,7 +271,7 @@ button.daily:active {
   flex-direction: column;
   align-items: center;
   justify-content: center;
-  gap: 6px;
+  gap: 4px;
   cursor: pointer;
   transition: transform 0.15s var(--ease-out);
 }

@@ -327,7 +327,7 @@ test.describe('rating and replay', () => {
     await expect(page.getByTestId('level')).toHaveText('2')
 
     await page.getByRole('button', { name: /^Levels/ }).click()
-    await page.getByRole('button', { name: /Level 1, 2 of 3 crowns/ }).click()
+    await page.getByRole('button', { name: /Level 1, Intro, 2 of 3 crowns/ }).click()
     await expect(page.getByTestId('level')).toHaveText('1')
     await expect(page.getByText('Replay', { exact: true })).toBeVisible()
     await solveLevel1(page)
@@ -336,6 +336,6 @@ test.describe('rating and replay', () => {
     await expect(page.getByTestId('level')).toHaveText('2')
 
     await page.getByRole('button', { name: /^Levels/ }).click()
-    await expect(page.getByRole('button', { name: /Level 1, 3 of 3 crowns/ })).toBeVisible()
+    await expect(page.getByRole('button', { name: /Level 1, Intro, 3 of 3 crowns/ })).toBeVisible()
   })
 })
