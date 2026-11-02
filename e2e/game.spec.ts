@@ -1,6 +1,7 @@
 import { expect, test } from '@playwright/test'
 import { autoCrossIn, cell, crossIn, crownIn, doubleTap, drag, levelPuzzle, openGame, STORAGE_KEY, tap } from './helpers'
 import { generatePuzzle } from '../src/engine/generator'
+import { endlessPuzzle } from '../src/game/endless'
 import { dailyPuzzle, dateKey } from '../src/game/daily'
 
 const L1 = levelPuzzle(1)
@@ -393,5 +394,29 @@ test.describe('endless', () => {
     await expect(page.getByRole('tab', { name: /Endless/ })).not.toContainText('New')
     await page.getByRole('button', { name: 'Continue Endless Easy' }).click()
     await expect(crossIn(page, 0)).toHaveCount(1)
+  })
+
+  test('a solved endless puzzle counts toward its tier and offers the next', async ({ page }) => {
+    await plantProgress(page, 9)
+    await page.getByRole('button', { name: /^Levels/ }).click()
+    await page.getByRole('tab', { name: /Endless/ }).click()
+    await page.getByRole('button', { name: 'Play Endless Easy' }).click()
+    await expect(page.getByRole('button', { name: /^Levels\. Endless/ })).toBeVisible()
+    await expect(page.locator('.board')).toHaveCount(1)
+    // The random seed is in the save; rebuild the same puzzle to solve it.
+    const save = JSON.parse((await page.evaluate((key) => localStorage.getItem(key), STORAGE_KEY))!)
+    const { puzzle } = generatePuzzle(endlessPuzzle('easy', save.endless.active[0].seed))
+    await page.waitForTimeout(500)
+    for (const c of puzzle.solution.map((col, r) => r * puzzle.size + col)) {
+      await doubleTap(page, c)
+      await page.waitForTimeout(350)
+    }
+    await expect(page.getByRole('heading', { name: 'Easy puzzle complete' })).toBeVisible()
+    await expect(page.getByTestId('endless-stats')).toContainText('1 Easy puzzle solved')
+    await expect(page.getByTestId('new-best')).toBeVisible()
+    await page.getByTestId('next-level').click()
+    await expect(page.getByRole('button', { name: /^Levels\. Endless/ })).toBeVisible()
+    await page.getByRole('button', { name: /^Levels/ }).click()
+    await expect(page.locator('[data-tier="easy"] [data-testid="tier-stats"]')).toContainText(/1 solved · best \d+:\d\d/)
   })
 })

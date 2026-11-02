@@ -4,6 +4,7 @@ import type { CompletedLevel } from '../game/persistence'
 import type { LevelConfig } from '../engine/progression'
 import { DIFFICULTY_LABELS as LABELS } from '../engine/types'
 import type { EndlessTier } from '../game/endless'
+import { formatTime } from '../ui/format'
 import { ratingFor } from '../game/rating'
 import { sound } from '../game/audio'
 import { FLIGHT_MS, finale, finaleTimeline } from '../game/finale'
@@ -13,7 +14,8 @@ import { FLIGHT_MS, finale, finaleTimeline } from '../game/finale'
  * offers another in its `tier`, or the way back; a replay, the daily puzzle or
  * a dev sandbox puzzle returns to the player's level (`next`). `regions` sets
  * the length of the board's part of the win sequence, which the card waits
- * for. `unlock` names an Endless tier this solve opened.
+ * for. `unlock` names an Endless tier this solve opened; `endlessStats` are
+ * the tier's totals after an endless solve.
  */
 const props = defineProps<{
   record: CompletedLevel
@@ -22,6 +24,7 @@ const props = defineProps<{
   regions: number
   unlock: { tier: EndlessTier; first: boolean } | null
   tier: EndlessTier | null
+  endlessStats: { solved: number; bestMs: number | null; best: 'first' | 'faster' | null } | null
 }>()
 const emit = defineEmits<{ next: []; back: [] }>()
 const overlay = ref<HTMLElement | null>(null)
@@ -30,10 +33,7 @@ const button = ref<HTMLButtonElement | null>(null)
 const slotEls: (SVGSVGElement | null)[] = []
 const flyerEls: (SVGSVGElement | null)[] = []
 
-const time = computed(() => {
-  const s = Math.round(props.record.timeMs / 1000)
-  return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`
-})
+const time = computed(() => formatTime(props.record.timeMs))
 const rating = computed(() => ratingFor(props.record.mistakes, props.record.hints))
 const TAGLINES = {
   3: 'Flawless. Not a single slip.',
@@ -231,12 +231,27 @@ onBeforeUnmount(() => {
           <strong>Endless {{ LABELS[unlock.tier] }} unlocked</strong>
         </template>
       </div>
+      <div
+        v-if="endlessStats?.best"
+        class="unlock"
+        :class="{ shown: landed >= rating }"
+        data-testid="new-best"
+        :aria-hidden="landed < rating"
+      >
+        <svg class="unlock-crown" viewBox="0 0 48 48" aria-hidden="true" focusable="false"><use href="#i-crown" /></svg>
+        <strong>{{ endlessStats.best === 'first' ? 'Best time set: your first flawless solve' : 'New best time' }}</strong>
+      </div>
       <button ref="button" type="button" class="btn btn-gold next" data-testid="next-level" data-sound="confirm" @click="onAction($event, 'next')">
         {{ mode === 'progression' ? 'Next level' : mode === 'endless' ? 'Next puzzle' : `Back to level ${next.level}` }}
       </button>
       <button v-if="mode === 'endless'" type="button" class="back" data-sound="confirm" @click="onAction($event, 'back')">
         Back to level {{ next.level }}
       </button>
+      <p v-if="mode === 'endless' && endlessStats && tier" class="upnext" data-testid="endless-stats">
+        {{ endlessStats.solved }} {{ LABELS[tier] }} {{ endlessStats.solved === 1 ? 'puzzle' : 'puzzles' }} solved<template
+          v-if="endlessStats.bestMs !== null"
+        > · best {{ formatTime(endlessStats.bestMs) }}</template>
+      </p>
       <p v-else class="upnext">Level {{ next.level }} · {{ next.size }}×{{ next.size }} · {{ LABELS[next.difficulty] }}</p>
     </div>
     <svg
@@ -384,6 +399,11 @@ dd {
   font-size: 1.5rem;
   font-weight: 800;
   line-height: 1;
+}
+.unlock-crown {
+  flex: none;
+  width: 26px;
+  height: 26px;
 }
 .unlock-text {
   display: flex;

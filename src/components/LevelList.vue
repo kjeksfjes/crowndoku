@@ -8,6 +8,7 @@ import { shortDate } from '../game/daily'
 import { levelConfig } from '../engine/progression'
 import { DIFFICULTIES, DIFFICULTY_LABELS } from '../engine/types'
 import type { EndlessTier } from '../game/endless'
+import { formatTime } from '../ui/format'
 
 const props = defineProps<{ open: boolean }>()
 const emit = defineEmits<{ close: [] }>()
@@ -46,10 +47,7 @@ const playing = computed(() => (game.sandbox.value || game.daily.value || game.e
 
 const daily = computed(() => game.todayDaily.value)
 const dailyCrowns = computed(() => (daily.value.record ? ratingFor(daily.value.record.mistakes, daily.value.record.hints) : 0))
-const dailyTime = computed(() => {
-  const s = Math.round((daily.value.record?.timeMs ?? 0) / 1000)
-  return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`
-})
+const dailyTime = computed(() => formatTime(daily.value.record?.timeMs ?? 0))
 
 function playDaily() {
   emit('close')
@@ -153,6 +151,9 @@ function choose(n: number) {
               <span v-if="newTiers.has(t.tier)" class="new-tag">New</span>
             </span>
             <span class="tier-sub">{{ t.unlocked ? sizesOf(t.sizes) : `Solve level ${t.unlockLevel}` }}</span>
+            <span v-if="t.solved" class="tier-stats" data-testid="tier-stats">
+              {{ t.solved }} solved<template v-if="t.bestMs !== null"> · best {{ formatTime(t.bestMs) }}</template>
+            </span>
           </span>
           <button
             v-if="t.unlocked"
@@ -363,6 +364,11 @@ button.daily:active {
 .tier-sub {
   font-size: 0.82rem;
   color: var(--ink-faint);
+}
+.tier-stats {
+  font-size: 0.82rem;
+  font-weight: 700;
+  color: var(--ink-soft);
 }
 .tier-play {
   flex: none;

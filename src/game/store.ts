@@ -69,9 +69,11 @@ const dailyProgress = reactive<SaveData['daily']>({ completed: saved.daily.compl
 const today = ref(dateKey())
 /** Playing an endless puzzle (its tier). Away from the progression; each tier's game is saved. */
 const endless = ref<EndlessTier | null>(null)
-const endlessProgress = reactive<SaveData['endless']>({ active: saved.endless.active, seen: saved.endless.seen })
+const endlessProgress = reactive<SaveData['endless']>({ ...saved.endless })
 /** The next puzzle per tier, picked ahead so it can be generated in the background. */
 const nextEndless = new Map<EndlessTier, CustomPuzzle>()
+/** The tier's totals after the last endless solve; `best` when that solve set the tier's first or a faster best time. */
+const lastEndless = shallowRef<{ solved: number; bestMs: number | null; best: 'first' | 'faster' | null } | null>(null)
 /** A tier the last completion unlocked; `first` when it opened Endless itself. */
 const lastUnlock = ref<{ tier: EndlessTier; first: boolean } | null>(null)
 let sandboxStash: ActiveSave | null = null
@@ -182,7 +184,7 @@ function persist() {
     completed: progress.completed,
     active: activeSave(),
     daily: { completed: dailyProgress.completed, active: dailyProgress.active },
-    endless: { active: endlessProgress.active, seen: endlessProgress.seen },
+    endless: { active: endlessProgress.active, seen: endlessProgress.seen, stats: endlessProgress.stats },
   })
 }
 
@@ -446,14 +448,21 @@ function complete(s: GameSession) {
   }
   if (endless.value) {
     const tier = endless.value
-    lastCompletion.value = { level: 0, timeMs: Math.round(elapsed()), mistakes: s.state.mistakes, hints: s.state.hintsUsed }
+    const timeMs = Math.round(elapsed())
+    lastCompletion.value = { level: 0, timeMs, mistakes: s.state.mistakes, hints: s.state.hintsUsed }
     endlessProgress.active = endlessProgress.active.filter((a) => a.tier !== tier)
+    const before = endlessProgress.stats[tier] ?? { solved: 0, bestMs: null }
+    const flawless = ratingFor(s.state.mistakes, s.state.hintsUsed) === 3
+    const newBest = flawless && (before.bestMs === null || timeMs < before.bestMs)
+    const after = { solved: before.solved + 1, bestMs: newBest ? timeMs : before.bestMs }
+    endlessProgress.stats = { ...endlessProgress.stats, [tier]: after }
+    lastEndless.value = { ...after, best: newBest ? (before.bestMs === null ? 'first' : 'faster') : null }
     status.value = 'complete'
     hint.value = null
     persist()
     startFinale(s.puzzle.size)
     haptic([18, 70, 28])
-    announce(`Puzzle complete! ${ratingFor(s.state.mistakes, s.state.hintsUsed)} of 3 crowns.`)
+    announce(`Puzzle complete! ${ratingFor(s.state.mistakes, s.state.hintsUsed)} of 3 crowns.${newBest ? ' New best time.' : ''}`)
     return
   }
   if (daily.value) {
@@ -738,6 +747,8 @@ const endlessTiers = computed(() =>
     unlocked: unlocked.value.includes(tier),
     seen: endlessProgress.seen.includes(tier),
     started: endlessProgress.active.some((a) => a.tier === tier),
+    solved: endlessProgress.stats[tier]?.solved ?? 0,
+    bestMs: endlessProgress.stats[tier]?.bestMs ?? null,
     playing: endless.value === tier,
   })),
 )
@@ -777,6 +788,7 @@ export function useGame() {
     /** Endless has opened but its tab has never been looked at. */
     endlessUnvisited: computed(() => unlocked.value.length > 0 && endlessProgress.seen.length === 0),
     lastUnlock,
+    lastEndless,
     rating,
     shimmer,
     completedByLevel,

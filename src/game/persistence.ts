@@ -89,6 +89,16 @@ export interface EndlessActive extends BoardSave {
   tier: EndlessTier
 }
 
+/**
+ * Running totals per tier. Endless solves are unlimited, so they are summed
+ * as they happen rather than kept one by one. `bestMs` counts flawless
+ * solves only (no mistakes, no hints), so a hinted rush can't set it.
+ */
+export interface EndlessStats {
+  solved: number
+  bestMs: number | null
+}
+
 export interface SaveData {
   v: typeof SAVE_VERSION
   settings: Settings
@@ -98,7 +108,7 @@ export interface SaveData {
   active: ActiveSave | null
   daily: { completed: DailyRecord[]; active: DailyActive | null }
   /** `seen`: tiers the player has seen in the Endless tab, so new ones can be marked. */
-  endless: { active: EndlessActive[]; seen: EndlessTier[] }
+  endless: { active: EndlessActive[]; seen: EndlessTier[]; stats: Partial<Record<EndlessTier, EndlessStats>> }
 }
 
 /** Kinds are stored by index, so retired slots stay reserved (null). */
@@ -169,7 +179,12 @@ function parseEndless(raw: unknown): SaveData['endless'] {
     if (board) active.push({ ...board, tier: a.tier })
   }
   const seen = Array.isArray(e.seen) ? [...new Set(e.seen.filter(isEndlessTier))] : []
-  return { active, seen }
+  const stats: SaveData['endless']['stats'] = {}
+  for (const [tier, s] of Object.entries(isObj(e.stats) ? e.stats : {})) {
+    if (!isEndlessTier(tier) || !isObj(s) || !isPos(s.solved)) continue
+    stats[tier] = { solved: s.solved, bestMs: isPos(s.bestMs) ? s.bestMs : null }
+  }
+  return { active, seen, stats }
 }
 
 export function parseSave(json: string | null): SaveData {

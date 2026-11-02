@@ -102,14 +102,16 @@ describe('persistence', () => {
     expect(parseSave(JSON.stringify({ v: 1, daily: { active: { ...daily.active, difficulty: 'impossible' } } })).daily.active).toBeNull()
   })
 
-  it('keeps one endless game per tier and only known tiers', () => {
+  it('keeps one endless game and valid totals per known tier', () => {
     const board = { ...saveOf(new GameSession(puzzle, { autoEliminate: false })), level: undefined }
     const endless = {
       active: [{ ...board, tier: 'hard' }, { ...board, tier: 'hard', seed: 1 }, { ...board, tier: 'intro' }, { ...board, tier: 'easy', marks: 'x' }],
       seen: ['easy', 'easy', 'intro', 'master'],
+      stats: { easy: { solved: 4, bestMs: 61000 }, hard: { solved: 2, bestMs: -1 }, intro: { solved: 1 }, master: { solved: 0 } },
     }
     const data = parseSave(JSON.stringify({ v: 1, endless }))
     expect(data.endless.active.map((a) => [a.tier, a.seed])).toEqual([['hard', board.seed]])
     expect(data.endless.seen).toEqual(['easy', 'master'])
+    expect(data.endless.stats).toEqual({ easy: { solved: 4, bestMs: 61000 }, hard: { solved: 2, bestMs: null } })
   })
 })
