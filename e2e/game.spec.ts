@@ -377,7 +377,7 @@ test.describe('endless', () => {
     await expect(page.getByRole('tab', { name: /Endless/ })).toContainText('New')
     await page.getByRole('tab', { name: /Endless/ }).click()
     await expect(page.locator('[data-tier="easy"]')).toContainText('New')
-    await expect(page.locator('[data-tier="medium"]')).toContainText('Solve level 18')
+    await expect(page.locator('[data-tier="medium"]')).toContainText('Solve level 27')
     await page.getByRole('button', { name: 'Play Endless Easy' }).click()
     await expect(page.getByRole('button', { name: /^Levels\. Endless/ })).toBeVisible()
     await page.locator('.cell').first().waitFor()

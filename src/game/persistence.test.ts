@@ -12,6 +12,7 @@ const wrong2 = [...Array(n * n).keys()].find((c) => !answer.includes(c) && c !==
 function saveOf(s: GameSession): ActiveSave {
   return {
     level: 1,
+    difficulty: puzzle.requestedDifficulty,
     seed: puzzle.seed,
     size: n,
     generatorVersion: puzzle.generatorVersion,
@@ -54,6 +55,8 @@ describe('persistence', () => {
   it('rejects a save made for a different puzzle', () => {
     const s = new GameSession(puzzle, { autoEliminate: false })
     expect(restoreSession({ ...saveOf(s), seed: puzzle.seed + 1 }, puzzle)).toBeNull()
+    // Same seed and size, but the level's stage now asks for another difficulty.
+    expect(restoreSession({ ...saveOf(s), difficulty: 'medium' }, puzzle)).toBeNull()
   })
 
   it('keeps the board but drops an inconsistent undo history', () => {
@@ -106,12 +109,14 @@ describe('persistence', () => {
     const board = { ...saveOf(new GameSession(puzzle, { autoEliminate: false })), level: undefined }
     const endless = {
       active: [{ ...board, tier: 'hard' }, { ...board, tier: 'hard', seed: 1 }, { ...board, tier: 'intro' }, { ...board, tier: 'easy', marks: 'x' }],
+      unlocked: ['hard', 'nope'],
       seen: ['easy', 'easy', 'intro', 'master'],
       stats: { easy: { solved: 4, bestMs: 61000 }, hard: { solved: 2, bestMs: -1 }, intro: { solved: 1 }, master: { solved: 0 } },
     }
     const data = parseSave(JSON.stringify({ v: 1, endless }))
     expect(data.endless.active.map((a) => [a.tier, a.seed])).toEqual([['hard', board.seed]])
     expect(data.endless.seen).toEqual(['easy', 'master'])
+    expect(data.endless.unlocked).toEqual(['hard', 'easy', 'master'])
     expect(data.endless.stats).toEqual({ easy: { solved: 4, bestMs: 61000 }, hard: { solved: 2, bestMs: null } })
   })
 })

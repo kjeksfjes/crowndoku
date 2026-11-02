@@ -4,8 +4,9 @@ import type { CustomPuzzle } from './levels'
 
 /**
  * Endless: fresh random puzzles in one tier per difficulty. A tier unlocks the
- * first time the player solves a progression level of that difficulty, so
- * unlocks are derived from completed levels and never stored.
+ * first time the player solves a progression level of that difficulty. The
+ * store also keeps each unlocked tier, so it stays open if the progression
+ * later moves that difficulty further out.
  */
 
 export const ENDLESS_TIERS = ['easy', 'medium', 'hard', 'expert', 'master'] as const satisfies readonly Difficulty[]

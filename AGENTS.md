@@ -29,7 +29,7 @@ Level *n* is the same puzzle for everyone, and the daily puzzle is the same for 
 
 - Anything that changes which puzzle a seed produces (solver step order, grading thresholds, region growth, attempt seeding) needs a `GENERATOR_VERSION` bump in `generator.ts`.
 - Changing `progression.ts` stages changes which puzzle a level number gets.
-- Both mean: a game in progress restarts, and completed levels keep their records but point to new puzzles. State this in the proposal before doing it.
+- Both mean: a game in progress restarts (a level's save carries its difficulty, so a stage change is caught even when the board size stays), and completed levels keep their records but point to new puzzles. State this in the proposal before doing it.
 - Never change `SEED_SALT` or the daily salt.
 
 ## Derived, not stored

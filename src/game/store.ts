@@ -125,6 +125,7 @@ function activeSave(): ActiveSave | null {
   if (!s || status.value !== 'playing') return null
   return {
     level: level.value,
+    difficulty: s.puzzle.requestedDifficulty,
     seed: s.puzzle.seed,
     size: s.size,
     generatorVersion: s.puzzle.generatorVersion,
@@ -184,7 +185,7 @@ function persist() {
     completed: progress.completed,
     active: activeSave(),
     daily: { completed: dailyProgress.completed, active: dailyProgress.active },
-    endless: { active: endlessProgress.active, seen: endlessProgress.seen, stats: endlessProgress.stats },
+    endless: { active: endlessProgress.active, unlocked: endlessProgress.unlocked, seen: endlessProgress.seen, stats: endlessProgress.stats },
   })
 }
 
@@ -736,8 +737,21 @@ const rating = computed(() => {
   const s = session.value
   return s && status.value !== 'loading' && status.value !== 'error' ? ratingFor(s.state.mistakes, s.state.hintsUsed) : null
 })
-/** Endless tiers opened by the solved progression levels. */
-const unlocked = computed(() => unlockedTiers(progress.completed.map((c) => c.level)))
+/** Endless tiers opened by the solved progression levels, or kept open from before. */
+const unlocked = computed(() => {
+  const derived = unlockedTiers(progress.completed.map((c) => c.level))
+  return ENDLESS_TIERS.filter((t) => derived.includes(t) || endlessProgress.unlocked.includes(t))
+})
+// Remember every tier as it opens, so a later change to the progression can't close it.
+watch(
+  unlocked,
+  (tiers) => {
+    if (tiers.length === endlessProgress.unlocked.length) return
+    endlessProgress.unlocked = tiers
+    persist()
+  },
+  { immediate: true },
+)
 /** The Endless tab as the levels sheet shows it. */
 const endlessTiers = computed(() =>
   ENDLESS_TIERS.map((tier) => ({

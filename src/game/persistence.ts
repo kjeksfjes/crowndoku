@@ -66,8 +66,10 @@ export interface BoardSave {
   elapsedMs: number
 }
 
+/** A progression level in progress. The difficulty is kept so a level whose stage changed doesn't restore onto its new puzzle. */
 export interface ActiveSave extends BoardSave {
   level: number
+  difficulty: Difficulty
 }
 
 export interface DailyRecord {
@@ -107,8 +109,12 @@ export interface SaveData {
   completed: CompletedLevel[]
   active: ActiveSave | null
   daily: { completed: DailyRecord[]; active: DailyActive | null }
-  /** `seen`: tiers the player has seen in the Endless tab, so new ones can be marked. */
-  endless: { active: EndlessActive[]; seen: EndlessTier[]; stats: Partial<Record<EndlessTier, EndlessStats>> }
+  /**
+   * `unlocked`: tiers opened so far, kept so a later change to the progression
+   * never closes one. `seen`: tiers the player has seen in the Endless tab, so
+   * new ones can be marked.
+   */
+  endless: { active: EndlessActive[]; unlocked: EndlessTier[]; seen: EndlessTier[]; stats: Partial<Record<EndlessTier, EndlessStats>> }
 }
 
 /** Kinds are stored by index, so retired slots stay reserved (null). */
@@ -152,9 +158,9 @@ function parseBoard(raw: Record<string, unknown>): BoardSave | null {
 }
 
 function parseActive(raw: unknown): ActiveSave | null {
-  if (!isObj(raw) || !isPos(raw.level)) return null
+  if (!isObj(raw) || !isPos(raw.level) || !DIFFICULTIES.includes(raw.difficulty as Difficulty)) return null
   const board = parseBoard(raw)
-  return board && { ...board, level: raw.level }
+  return board && { ...board, level: raw.level, difficulty: raw.difficulty as Difficulty }
 }
 
 const isDate = (x: unknown): x is string => typeof x === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(x)
@@ -179,12 +185,14 @@ function parseEndless(raw: unknown): SaveData['endless'] {
     if (board) active.push({ ...board, tier: a.tier })
   }
   const seen = Array.isArray(e.seen) ? [...new Set(e.seen.filter(isEndlessTier))] : []
+  // A tier that was seen was unlocked, so it stays open too.
+  const unlocked = [...new Set([...(Array.isArray(e.unlocked) ? e.unlocked.filter(isEndlessTier) : []), ...seen])]
   const stats: SaveData['endless']['stats'] = {}
   for (const [tier, s] of Object.entries(isObj(e.stats) ? e.stats : {})) {
     if (!isEndlessTier(tier) || !isObj(s) || !isPos(s.solved)) continue
     stats[tier] = { solved: s.solved, bestMs: isPos(s.bestMs) ? s.bestMs : null }
   }
-  return { active, seen, stats }
+  return { active, unlocked, seen, stats }
 }
 
 export function parseSave(json: string | null): SaveData {
@@ -260,13 +268,15 @@ export function encodeHistory(history: readonly Transaction[]): number[][] {
 
 /**
  * Rebuilds session state from a save, against the regenerated puzzle.
- * Returns null if the save doesn't belong to this puzzle or contains a crown
- * that isn't part of the solution. A broken undo history is dropped on its
- * own rather than discarding the player's board.
+ * Returns null if the save doesn't belong to this puzzle (size, seed,
+ * generator version and, when the save names one, requested difficulty) or
+ * contains a crown that isn't part of the solution. A broken undo history is
+ * dropped on its own rather than discarding the player's board.
  */
-export function restoreSession(active: BoardSave, puzzle: Puzzle): Partial<SessionState> | null {
+export function restoreSession(active: BoardSave & { difficulty?: Difficulty }, puzzle: Puzzle): Partial<SessionState> | null {
   const { size, solution } = puzzle
   if (active.size !== size || active.seed !== puzzle.seed || active.generatorVersion !== puzzle.generatorVersion) return null
+  if (active.difficulty !== undefined && active.difficulty !== puzzle.requestedDifficulty) return null
   const marks = [...active.marks].map(Number) as Mark[]
   // Crowns must be solution cells, misses must not.
   for (let cell = 0; cell < marks.length; cell++) {
