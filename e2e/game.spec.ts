@@ -214,7 +214,7 @@ test.describe('daily puzzle', () => {
       await expect(page.locator('.cell')).toHaveCount(puzzle.size ** 2)
     }
     await openGame(page)
-    await expect(page.getByTestId('daily-dot')).toBeVisible()
+    await expect(page.getByTestId('levels-dot')).toBeVisible()
     await openDaily()
     await expect(page.getByRole('button', { name: /^Levels\. Daily/ })).toBeVisible()
     await doubleTap(page, crowns[0])
@@ -236,7 +236,7 @@ test.describe('daily puzzle', () => {
     await expect(page.getByRole('heading', { name: 'Daily puzzle complete' })).toBeVisible()
     await page.getByTestId('next-level').click()
     await expect(page.getByTestId('level')).toHaveText('1')
-    await expect(page.getByTestId('daily-dot')).toHaveCount(0)
+    await expect(page.getByTestId('levels-dot')).toHaveCount(0)
     await page.getByRole('button', { name: /^Levels/ }).click()
     await expect(page.getByTestId('daily-card')).toHaveClass(/solved/)
     await page.getByRole('button', { name: 'Close' }).click()
@@ -245,7 +245,7 @@ test.describe('daily puzzle', () => {
     await page.getByRole('button', { name: 'Settings' }).click()
     await page.getByRole('region', { name: 'Developer tools' }).getByRole('button', { name: "Reset today's daily" }).click()
     await page.getByRole('button', { name: 'Close' }).click()
-    await expect(page.getByTestId('daily-dot')).toBeVisible()
+    await expect(page.getByTestId('levels-dot')).toBeVisible()
     await page.getByRole('button', { name: /^Levels/ }).click()
     await expect(page.getByTestId('daily-card')).toContainText('Play')
   })
@@ -337,5 +337,61 @@ test.describe('rating and replay', () => {
 
     await page.getByRole('button', { name: /^Levels/ }).click()
     await expect(page.getByRole('button', { name: /Level 1, Intro, 3 of 3 crowns/ })).toBeVisible()
+  })
+})
+
+test.describe('endless', () => {
+  /** A returning player on `level`, with every level before it solved; planted once. */
+  const plantProgress = async (page: import('@playwright/test').Page, level: number) => {
+    await page.addInitScript(
+      ([key, lvl]) => {
+        if (sessionStorage.getItem('planted')) return
+        sessionStorage.setItem('planted', '1')
+        const completed = Array.from({ length: lvl - 1 }, (_, i) => ({ level: i + 1, timeMs: 60000, mistakes: 0, hints: 0 }))
+        localStorage.setItem(key, JSON.stringify({ v: 1, level: lvl, completed, settings: { seenIntro: true, sound: false } }))
+      },
+      [STORAGE_KEY, level] as const,
+    )
+    await page.goto('/')
+    await page.locator('.cell').first().waitFor()
+  }
+
+  test('solving the first easy level unlocks Endless', async ({ page }) => {
+    const L8 = levelPuzzle(8)
+    await plantProgress(page, 8)
+    await expect(page.locator('.board')).toHaveCount(1)
+    await page.waitForTimeout(500)
+    for (const c of L8.solutionCells) {
+      await doubleTap(page, c)
+      await page.waitForTimeout(350)
+    }
+    await expect(page.getByTestId('endless-unlock')).toContainText('New: Endless')
+    await page.getByTestId('next-level').click()
+    await expect(page.getByRole('button', { name: /Endless is unlocked/ })).toBeVisible()
+  })
+
+  test('a tier plays apart from the levels and resumes after a reload', async ({ page }) => {
+    await plantProgress(page, 9)
+    await page.getByRole('button', { name: /^Levels/ }).click()
+    await expect(page.getByRole('tab', { name: /Endless/ })).toContainText('New')
+    await page.getByRole('tab', { name: /Endless/ }).click()
+    await expect(page.locator('[data-tier="easy"]')).toContainText('New')
+    await expect(page.locator('[data-tier="medium"]')).toContainText('Solve level 18')
+    await page.getByRole('button', { name: 'Play Endless Easy' }).click()
+    await expect(page.getByRole('button', { name: /^Levels\. Endless/ })).toBeVisible()
+    await page.locator('.cell').first().waitFor()
+    await tap(page, 0)
+    await expect(crossIn(page, 0)).toHaveCount(1)
+
+    // A reload returns to the level; the tier keeps its board, and nothing is new any more.
+    await page.reload()
+    await page.locator('.cell').first().waitFor()
+    await expect(page.getByTestId('level')).toHaveText('9')
+    await expect(page.getByRole('button', { name: /Endless is unlocked/ })).toHaveCount(0)
+    await page.getByRole('button', { name: /^Levels/ }).click()
+    await page.getByRole('tab', { name: /Endless/ }).click()
+    await expect(page.getByRole('tab', { name: /Endless/ })).not.toContainText('New')
+    await page.getByRole('button', { name: 'Continue Endless Easy' }).click()
+    await expect(crossIn(page, 0)).toHaveCount(1)
   })
 })

@@ -1,4 +1,5 @@
 import { DIFFICULTIES, type Difficulty, type Puzzle } from '../engine/types'
+import { isEndlessTier, type EndlessTier } from './endless'
 import { CROSS, CROWN, HISTORY_LIMIT, MISS, type HistoryMark, type Mark, type SessionState, type Transaction, type TxKind } from './session'
 
 /**
@@ -83,6 +84,11 @@ export interface DailyActive extends BoardSave {
   difficulty: Difficulty
 }
 
+/** An endless puzzle in progress; each tier keeps its own. */
+export interface EndlessActive extends BoardSave {
+  tier: EndlessTier
+}
+
 export interface SaveData {
   v: typeof SAVE_VERSION
   settings: Settings
@@ -91,6 +97,8 @@ export interface SaveData {
   completed: CompletedLevel[]
   active: ActiveSave | null
   daily: { completed: DailyRecord[]; active: DailyActive | null }
+  /** `seen`: tiers the player has seen in the Endless tab, so new ones can be marked. */
+  endless: { active: EndlessActive[]; seen: EndlessTier[] }
 }
 
 /** Kinds are stored by index, so retired slots stay reserved (null). */
@@ -152,6 +160,18 @@ function parseDaily(raw: unknown): SaveData['daily'] {
   return { completed, active }
 }
 
+function parseEndless(raw: unknown): SaveData['endless'] {
+  const e = isObj(raw) ? raw : {}
+  const active: EndlessActive[] = []
+  for (const a of Array.isArray(e.active) ? e.active : []) {
+    if (!isObj(a) || !isEndlessTier(a.tier) || active.some((x) => x.tier === a.tier)) continue
+    const board = parseBoard(a)
+    if (board) active.push({ ...board, tier: a.tier })
+  }
+  const seen = Array.isArray(e.seen) ? [...new Set(e.seen.filter(isEndlessTier))] : []
+  return { active, seen }
+}
+
 export function parseSave(json: string | null): SaveData {
   let raw: unknown = null
   if (json) {
@@ -170,6 +190,7 @@ export function parseSave(json: string | null): SaveData {
     completed: parseCompleted(data.completed),
     active: parseActive(data.active),
     daily: parseDaily(data.daily),
+    endless: parseEndless(data.endless),
   }
 }
 

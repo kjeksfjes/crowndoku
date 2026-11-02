@@ -101,4 +101,15 @@ describe('persistence', () => {
     expect(data.daily.active?.date).toBe('2026-10-31')
     expect(parseSave(JSON.stringify({ v: 1, daily: { active: { ...daily.active, difficulty: 'impossible' } } })).daily.active).toBeNull()
   })
+
+  it('keeps one endless game per tier and only known tiers', () => {
+    const board = { ...saveOf(new GameSession(puzzle, { autoEliminate: false })), level: undefined }
+    const endless = {
+      active: [{ ...board, tier: 'hard' }, { ...board, tier: 'hard', seed: 1 }, { ...board, tier: 'intro' }, { ...board, tier: 'easy', marks: 'x' }],
+      seen: ['easy', 'easy', 'intro', 'master'],
+    }
+    const data = parseSave(JSON.stringify({ v: 1, endless }))
+    expect(data.endless.active.map((a) => [a.tier, a.seed])).toEqual([['hard', board.seed]])
+    expect(data.endless.seen).toEqual(['easy', 'master'])
+  })
 })

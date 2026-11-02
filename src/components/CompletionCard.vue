@@ -3,17 +3,27 @@ import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import type { CompletedLevel } from '../game/persistence'
 import type { LevelConfig } from '../engine/progression'
 import { DIFFICULTY_LABELS as LABELS } from '../engine/types'
+import type { EndlessTier } from '../game/endless'
 import { ratingFor } from '../game/rating'
 import { sound } from '../game/audio'
 import { FLIGHT_MS, finale, finaleTimeline } from '../game/finale'
 
 /**
- * `mode`: a progression level moves on to the next one; a replay, the daily
- * puzzle or a dev sandbox puzzle returns to the player's level (`next`). `regions` sets the
- * length of the board's part of the win sequence, which the card waits for.
+ * `mode`: a progression level moves on to the next one; an endless puzzle
+ * offers another in its `tier`, or the way back; a replay, the daily puzzle or
+ * a dev sandbox puzzle returns to the player's level (`next`). `regions` sets
+ * the length of the board's part of the win sequence, which the card waits
+ * for. `unlock` names an Endless tier this solve opened.
  */
-const props = defineProps<{ record: CompletedLevel; next: LevelConfig; mode: 'progression' | 'replay' | 'daily' | 'custom'; regions: number }>()
-const emit = defineEmits<{ next: [] }>()
+const props = defineProps<{
+  record: CompletedLevel
+  next: LevelConfig
+  mode: 'progression' | 'replay' | 'daily' | 'endless' | 'custom'
+  regions: number
+  unlock: { tier: EndlessTier; first: boolean } | null
+  tier: EndlessTier | null
+}>()
+const emit = defineEmits<{ next: []; back: [] }>()
 const overlay = ref<HTMLElement | null>(null)
 const card = ref<HTMLElement | null>(null)
 const button = ref<HTMLButtonElement | null>(null)
@@ -30,7 +40,12 @@ const TAGLINES = {
   2: 'Nicely done. One more crown for a clean solve.',
   1: 'Solved! Fewer slips earn more crowns.',
 }
-const HEADINGS: Partial<Record<typeof props.mode, string>> = { custom: 'Puzzle complete', daily: 'Daily puzzle complete' }
+const heading = computed(() => {
+  if (props.mode === 'custom') return 'Puzzle complete'
+  if (props.mode === 'daily') return 'Daily puzzle complete'
+  if (props.mode === 'endless' && props.tier) return `${LABELS[props.tier]} puzzle complete`
+  return `Level ${props.record.level} complete`
+})
 
 /**
  * The three crown slots: the middle one upright, the outer two smaller and
@@ -61,9 +76,11 @@ function onPress() {
   pressedWhileReady = true
 }
 
-function onNext(e: MouseEvent) {
+function onAction(e: MouseEvent, action: 'next' | 'back') {
   // detail 0: activated from the keyboard.
-  if (e.detail === 0 || pressedWhileReady) emit('next')
+  if (e.detail !== 0 && !pressedWhileReady) return
+  if (action === 'next') emit('next')
+  else emit('back')
 }
 /** Skipped before the card showed: it enters quickly instead of on the sequence's schedule. */
 const quickEntrance = ref(false)
@@ -178,7 +195,7 @@ onBeforeUnmount(() => {
           <use href="#i-crown" />
         </svg>
       </div>
-      <h2 id="complete-title">{{ HEADINGS[mode] ?? `Level ${record.level} complete` }}</h2>
+      <h2 id="complete-title">{{ heading }}</h2>
       <p class="tagline">{{ TAGLINES[rating] }}</p>
       <dl class="stats">
         <div>
@@ -194,10 +211,33 @@ onBeforeUnmount(() => {
           <dd>{{ record.hints }}</dd>
         </div>
       </dl>
-      <button ref="button" type="button" class="btn btn-gold next" data-testid="next-level" data-sound="confirm" @click="onNext">
-        {{ mode === 'progression' ? 'Next level' : `Back to level ${next.level}` }}
+      <!-- Space is kept from the start, so the button doesn't move when the row appears. -->
+      <div
+        v-if="unlock"
+        class="unlock"
+        :class="{ shown: landed >= rating, first: unlock.first }"
+        data-testid="endless-unlock"
+        :aria-hidden="landed < rating"
+      >
+        <template v-if="unlock.first">
+          <span class="unlock-mark" aria-hidden="true">∞</span>
+          <span class="unlock-text">
+            <strong>New: Endless</strong>
+            <span>As many {{ LABELS[unlock.tier] }} puzzles as you like. Find it under Levels.</span>
+          </span>
+        </template>
+        <template v-else>
+          <span class="unlock-mark" aria-hidden="true">∞</span>
+          <strong>Endless {{ LABELS[unlock.tier] }} unlocked</strong>
+        </template>
+      </div>
+      <button ref="button" type="button" class="btn btn-gold next" data-testid="next-level" data-sound="confirm" @click="onAction($event, 'next')">
+        {{ mode === 'progression' ? 'Next level' : mode === 'endless' ? 'Next puzzle' : `Back to level ${next.level}` }}
       </button>
-      <p class="upnext">Level {{ next.level }} · {{ next.size }}×{{ next.size }} · {{ LABELS[next.difficulty] }}</p>
+      <button v-if="mode === 'endless'" type="button" class="back" data-sound="confirm" @click="onAction($event, 'back')">
+        Back to level {{ next.level }}
+      </button>
+      <p v-else class="upnext">Level {{ next.level }} · {{ next.size }}×{{ next.size }} · {{ LABELS[next.difficulty] }}</p>
     </div>
     <svg
       v-for="i in rating"
@@ -321,6 +361,48 @@ dd {
   width: 100%;
   padding: 1rem;
   font-size: 1.08rem;
+}
+.unlock {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin: -8px 0 18px;
+  padding: 10px 14px;
+  border-radius: 16px;
+  background: linear-gradient(180deg, var(--gold-soft-top), var(--gold-soft-bottom));
+  color: var(--gold-ink);
+  text-align: left;
+  font-size: 0.88rem;
+  visibility: hidden;
+}
+.unlock.shown {
+  visibility: visible;
+  animation: rise 0.45s var(--ease-spring) both;
+}
+.unlock-mark {
+  flex: none;
+  font-size: 1.5rem;
+  font-weight: 800;
+  line-height: 1;
+}
+.unlock-text {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  line-height: 1.35;
+}
+.back {
+  appearance: none;
+  border: 0;
+  background: none;
+  margin: 8px 0 -6px;
+  padding: 8px 12px;
+  border-radius: 12px;
+  font: inherit;
+  font-size: 0.9rem;
+  font-weight: 700;
+  color: var(--ink-soft);
+  cursor: pointer;
 }
 .upnext {
   margin: 12px 0 0;

@@ -71,5 +71,18 @@ export function loadLevel(level: number): Promise<GenerateResult> {
 
 export const prefetchLevel = (level: number) => void loadLevel(level).catch(() => {})
 
-/** Custom puzzles are one-offs, so they skip the cache. */
-export const loadCustom = (custom: CustomPuzzle) => request({ custom })
+/** Custom puzzles are one-offs, so only a prefetched one is kept, until it is loaded. */
+let prefetched: { key: string; promise: Promise<GenerateResult> } | null = null
+const customKey = (c: CustomPuzzle) => `${c.size}-${c.difficulty}-${c.seed}`
+
+export function loadCustom(custom: CustomPuzzle): Promise<GenerateResult> {
+  const hit = prefetched?.key === customKey(custom) ? prefetched.promise : null
+  if (hit) prefetched = null
+  return hit ?? request({ custom })
+}
+
+export function prefetchCustom(custom: CustomPuzzle) {
+  const promise = request({ custom })
+  promise.catch(() => {})
+  prefetched = { key: customKey(custom), promise }
+}

@@ -13,8 +13,8 @@ const props = defineProps<{
   rating: number | null
   /** Crowns that have flown off to the completion card. */
   departed: number
-  /** Today's daily puzzle is unsolved: a dot on the button that leads to it. */
-  dailyWaiting: boolean
+  /** Something waits in the levels sheet (spoken as given): a dot on the button that leads to it. */
+  waiting: string
 }>()
 defineEmits<{ levels: [] }>()
 
@@ -26,11 +26,11 @@ const rank = computed(() => (props.difficulty ? DIFFICULTIES.indexOf(props.diffi
     <button
       type="button"
       class="level"
-      :aria-label="`Levels. ${eyebrow} ${title}${dailyWaiting ? '. Today\'s puzzle is waiting' : ''}`"
+      :aria-label="`Levels. ${eyebrow} ${title}${waiting ? `. ${waiting}` : ''}`"
       data-sound="none"
       @click="$emit('levels')"
     >
-      <span class="eyebrow">{{ eyebrow }}<span v-if="dailyWaiting" class="daily-dot" data-testid="daily-dot" aria-hidden="true" /></span>
+      <span class="eyebrow">{{ eyebrow }}<span v-if="waiting" class="waiting-dot" data-testid="levels-dot" aria-hidden="true" /></span>
       <span class="level-row">
         <span class="level-num" :class="{ long: title.length > 4 }" data-testid="level">{{ title }}</span>
         <span
@@ -118,7 +118,7 @@ const rank = computed(() => (props.difficulty ? DIFFICULTIES.indexOf(props.diffi
   text-transform: uppercase;
   color: var(--ink-faint);
 }
-.daily-dot {
+.waiting-dot {
   width: 7px;
   height: 7px;
   border-radius: 50%;

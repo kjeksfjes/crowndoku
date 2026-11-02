@@ -17,26 +17,41 @@ import { useTheme } from './ui/theme'
 
 const game = useGame()
 const { actions, settings } = game
+const status = game.status
+const puzzle = game.puzzle
 useTheme(() => settings.theme)
 const settingsOpen = ref(false)
 const levelsOpen = ref(false)
-/** What the current board is: the progression, a replay, the daily puzzle, or a dev sandbox puzzle. */
+/** What the current board is: the progression, a replay, the daily puzzle, an endless puzzle, or a dev sandbox puzzle. */
 const mode = computed(() =>
-  game.sandbox.value ? 'custom' : game.daily.value ? 'daily' : game.replay.value !== null ? 'replay' : 'progression',
+  game.sandbox.value
+    ? 'custom'
+    : game.daily.value
+      ? 'daily'
+      : game.endless.value
+        ? 'endless'
+        : game.replay.value !== null
+          ? 'replay'
+          : 'progression',
 )
-const EYEBROWS = { progression: 'Level', replay: 'Replay', daily: 'Daily', custom: 'Custom' }
+const EYEBROWS = { progression: 'Level', replay: 'Replay', daily: 'Daily', endless: 'Endless', custom: 'Custom' }
 const title = computed(() => {
-  if (game.sandbox.value) return `${game.sandbox.value.size}×${game.sandbox.value.size}`
+  if ((game.sandbox.value || game.endless.value) && puzzle.value) return `${puzzle.value.size}×${puzzle.value.size}`
   if (game.daily.value) return shortDate(game.daily.value)
   return String(game.level.value)
 })
-/** Today's puzzle is waiting: unsolved and not on the board. */
-const dailyWaiting = computed(() => !game.todayDaily.value.record && !game.todayDaily.value.playing)
+/** Something waits in the levels sheet: today's unsolved puzzle, or Endless before its tab was first opened. */
+const waiting = computed(() =>
+  [
+    !game.todayDaily.value.record && !game.todayDaily.value.playing && "Today's puzzle is waiting",
+    game.endlessUnvisited.value && 'Endless is unlocked',
+  ]
+    .filter(Boolean)
+    .join('. '),
+)
 const howToOpen = ref(!settings.seenIntro)
 const firstTime = ref(!settings.seenIntro)
 
-const status = game.status
-const puzzle = game.puzzle
 const puzzleId = computed(() => (puzzle.value ? `v${puzzle.value.generatorVersion}-${puzzle.value.size}-${puzzle.value.seed.toString(36)}` : null))
 const solved = game.solvedCount
 
@@ -78,7 +93,7 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKeydown))
       class="app-top"
       :eyebrow="EYEBROWS[mode]"
       :title="title"
-      :daily-waiting="dailyWaiting"
+      :waiting="waiting"
       :difficulty="puzzle?.difficulty ?? null"
       :crowns="game.crownCount.value"
       :size="puzzle?.size ?? null"
@@ -133,7 +148,10 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKeydown))
     :next="levelConfig(game.progressLevel.value)"
     :mode="mode"
     :regions="puzzle?.size ?? 0"
-    @next="actions.nextLevel()"
+    :unlock="mode === 'progression' ? game.lastUnlock.value : null"
+    :tier="game.endless.value"
+    @next="mode === 'endless' ? actions.nextEndless() : actions.nextLevel()"
+    @back="actions.nextLevel()"
   />
   <div class="sr-only" aria-live="polite" aria-atomic="true" data-testid="announcer">{{ game.announcement.value }}</div>
 </template>

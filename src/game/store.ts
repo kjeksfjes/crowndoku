@@ -2,7 +2,7 @@ import { computed, reactive, ref, shallowRef, watch } from 'vue'
 import { findHint, type Hint } from '../engine/hints'
 import { GENERATOR_VERSION } from '../engine/generator'
 import { levelConfig } from '../engine/progression'
-import type { Puzzle } from '../engine/types'
+import { DIFFICULTY_LABELS, type Puzzle } from '../engine/types'
 import { GameSession, CROWN, MISS } from './session'
 import {
   encodeHistory,
@@ -15,18 +15,20 @@ import {
   type CompletedLevel,
   type DailyActive,
   type DailyRecord,
+  type EndlessActive,
   type SaveData,
   type Settings,
 } from './persistence'
 import { sound, type SoundName } from './audio'
 import { armSwitchTap, hapticsSupported, switchHapticsSupported, vibrate } from './haptics'
-import { loadCustom, loadLevel, prefetchLevel } from '../worker/client'
+import { loadCustom, loadLevel, prefetchCustom, prefetchLevel } from '../worker/client'
 import type { GenerateResult } from '../engine/generator'
 import type { CustomPuzzle } from './levels'
 import { ratingFor } from './rating'
 import { startFinale, stopFinale } from './finale'
 import { regionCells } from '../engine/rules'
 import { dailyPuzzle, dateKey } from './daily'
+import { ENDLESS_SIZES, ENDLESS_TIERS, endlessPuzzle, randomSeed, unlockLevel, unlockedTiers, type EndlessTier } from './endless'
 
 /**
  * App-wide game store: wraps a GameSession with Vue reactivity and adds the
@@ -65,8 +67,15 @@ const daily = ref<string | null>(null)
 const dailyProgress = reactive<SaveData['daily']>({ completed: saved.daily.completed, active: saved.daily.active })
 /** The player's calendar date, refreshed when the app comes back into view. */
 const today = ref(dateKey())
+/** Playing an endless puzzle (its tier). Away from the progression; each tier's game is saved. */
+const endless = ref<EndlessTier | null>(null)
+const endlessProgress = reactive<SaveData['endless']>({ active: saved.endless.active, seen: saved.endless.seen })
+/** The next puzzle per tier, picked ahead so it can be generated in the background. */
+const nextEndless = new Map<EndlessTier, CustomPuzzle>()
+/** A tier the last completion unlocked; `first` when it opened Endless itself. */
+const lastUnlock = ref<{ tier: EndlessTier; first: boolean } | null>(null)
 let sandboxStash: ActiveSave | null = null
-const awayFromProgression = () => sandbox.value !== null || replay.value !== null || daily.value !== null
+const awayFromProgression = () => sandbox.value !== null || replay.value !== null || daily.value !== null || endless.value !== null
 /** Set while wiping everything, so nothing writes the save back before the reload. */
 let resetting = false
 /** Sheen across a region whose crown was just placed. */
@@ -141,12 +150,31 @@ function dailySave(date: string, s: GameSession): DailyActive {
   }
 }
 
+/** An endless game on the board, as it stands. */
+function endlessSave(tier: EndlessTier, s: GameSession): EndlessActive {
+  return {
+    tier,
+    seed: s.puzzle.seed,
+    size: s.size,
+    generatorVersion: s.puzzle.generatorVersion,
+    marks: encodeMarks(s.state.marks),
+    history: encodeHistory(s.state.history),
+    mistakes: s.state.mistakes,
+    hintsUsed: s.state.hintsUsed,
+    elapsedMs: Math.round(elapsed()),
+  }
+}
+
 function persist() {
   // Mid-drag the marks include crosses whose transaction isn't in the history
   // yet; saving now would store a board the history can't explain. The drag's
   // end saves.
   if (resetting || session.value?.dragging) return
   if (daily.value && status.value === 'playing' && session.value) dailyProgress.active = dailySave(daily.value, session.value)
+  const tier = endless.value
+  if (tier && status.value === 'playing' && session.value) {
+    endlessProgress.active = [...endlessProgress.active.filter((a) => a.tier !== tier), endlessSave(tier, session.value)]
+  }
   writeSave({
     v: 1,
     settings: { ...settings },
@@ -154,6 +182,7 @@ function persist() {
     completed: progress.completed,
     active: activeSave(),
     daily: { completed: dailyProgress.completed, active: dailyProgress.active },
+    endless: { active: endlessProgress.active, seen: endlessProgress.seen },
   })
 }
 
@@ -260,6 +289,7 @@ async function startLevel(n: number, restore: ActiveSave | null = null) {
   sandbox.value = null
   replay.value = null
   daily.value = null
+  endless.value = null
   pendingRestore = restore
   try {
     const result = await loadLevel(n)
@@ -296,6 +326,7 @@ async function startReplay(n: number) {
   sandbox.value = null
   replay.value = n
   daily.value = null
+  endless.value = null
   try {
     const result = await loadLevel(n)
     if (token !== loadToken) return
@@ -320,6 +351,7 @@ async function startCustom(custom: CustomPuzzle) {
   sandbox.value = custom
   replay.value = null
   daily.value = null
+  endless.value = null
   try {
     const result = await loadCustom(custom)
     if (token !== loadToken) return
@@ -345,6 +377,7 @@ async function startDaily() {
   sandbox.value = null
   replay.value = null
   daily.value = date
+  endless.value = null
   try {
     const params = resume ? { size: resume.size, difficulty: resume.difficulty, seed: resume.seed } : dailyPuzzle(date, progress.level)
     const result = await loadCustom(params)
@@ -365,7 +398,42 @@ async function startDaily() {
   }
 }
 
+/** A tier's game in progress, or its next fresh puzzle. */
+async function startEndless(tier: EndlessTier) {
+  stashProgression()
+  const token = beginLoad()
+  const resume = endlessProgress.active.find((a) => a.tier === tier) ?? null
+  sandbox.value = null
+  replay.value = null
+  daily.value = null
+  endless.value = tier
+  try {
+    const params = resume ? { size: resume.size, difficulty: tier, seed: resume.seed } : (nextEndless.get(tier) ?? endlessPuzzle(tier, randomSeed()))
+    nextEndless.delete(tier)
+    const result = await loadCustom(params)
+    if (token !== loadToken) return
+    generation.value = result
+    const { puzzle } = result
+    const restored = resume ? restoreSession(resume, puzzle) : null
+    session.value = new GameSession(puzzle, { autoEliminate: settings.autoEliminate, state: restored ?? undefined, wrap: (x) => reactive(x) as typeof x })
+    boardVersion++
+    elapsedBase = restored && resume ? resume.elapsedMs : 0
+    segmentStart = null
+    status.value = 'playing'
+    resumeClock()
+    persist()
+    announce(`Endless ${DIFFICULTY_LABELS[tier]}. ${puzzle.size} by ${puzzle.size} board.`)
+    const next = endlessPuzzle(tier, randomSeed())
+    nextEndless.set(tier, next)
+    prefetchCustom(next)
+  } catch (e) {
+    loadFailed(token, e)
+  }
+}
+
 function complete(s: GameSession) {
+  pauseClock()
+  lastUnlock.value = null
   pauseClock()
   if (sandbox.value) {
     // Sandbox wins are not progress: show the overlay, record nothing.
@@ -374,6 +442,18 @@ function complete(s: GameSession) {
     hint.value = null
     startFinale(s.puzzle.size)
     announce('Puzzle complete!')
+    return
+  }
+  if (endless.value) {
+    const tier = endless.value
+    lastCompletion.value = { level: 0, timeMs: Math.round(elapsed()), mistakes: s.state.mistakes, hints: s.state.hintsUsed }
+    endlessProgress.active = endlessProgress.active.filter((a) => a.tier !== tier)
+    status.value = 'complete'
+    hint.value = null
+    persist()
+    startFinale(s.puzzle.size)
+    haptic([18, 70, 28])
+    announce(`Puzzle complete! ${ratingFor(s.state.mistakes, s.state.hintsUsed)} of 3 crowns.`)
     return
   }
   if (daily.value) {
@@ -399,16 +479,20 @@ function complete(s: GameSession) {
   lastCompletion.value = record
   // Keep the best attempt per level: more crowns, or as many crowns but faster.
   const previous = progress.completed.find((c) => c.level === record.level)
+  const unlockedBefore = unlocked.value
   if (!previous || isBetter(record, previous)) {
     progress.completed = [...progress.completed.filter((c) => c.level !== record.level), record]
   }
+  const opened = unlocked.value.find((t) => !unlockedBefore.includes(t))
+  if (opened) lastUnlock.value = { tier: opened, first: unlockedBefore.length === 0 }
   if (replay.value === null) progress.level = level.value + 1
   status.value = 'complete'
   hint.value = null
   persist()
   startFinale(s.puzzle.size)
   haptic([18, 70, 28])
-  announce(`Level ${level.value} complete! ${ratingFor(record.mistakes, record.hints)} of 3 crowns.`)
+  const unlockNote = opened ? ` Endless ${DIFFICULTY_LABELS[opened]} unlocked.` : ''
+  announce(`Level ${level.value} complete! ${ratingFor(record.mistakes, record.hints)} of 3 crowns.${unlockNote}`)
   prefetchLevel(progress.level)
 }
 
@@ -545,6 +629,7 @@ export const actions = {
 
   retryLoad() {
     if (sandbox.value) void startCustom(sandbox.value)
+    else if (endless.value) void startEndless(endless.value)
     else if (replay.value !== null) void startReplay(replay.value)
     else if (daily.value) void startDaily()
     else void startLevel(progress.level, pendingRestore)
@@ -554,6 +639,25 @@ export const actions = {
   playDaily() {
     if (todayDaily.value.record || (daily.value === today.value && status.value !== 'error')) return
     void startDaily()
+  },
+
+  /** A tier's game in progress, or a fresh puzzle; nothing if it's locked or already on the board. */
+  playEndless(tier: EndlessTier) {
+    if (!unlocked.value.includes(tier) || (endless.value === tier && status.value === 'playing')) return
+    void startEndless(tier)
+  },
+
+  /** After an endless solve: a fresh puzzle in the same tier. */
+  nextEndless() {
+    if (endless.value) void startEndless(endless.value)
+  },
+
+  /** The Endless tab was shown: every unlocked tier counts as seen. */
+  markEndlessSeen() {
+    const unseen = unlocked.value.filter((t) => !endlessProgress.seen.includes(t))
+    if (!unseen.length) return
+    endlessProgress.seen = [...endlessProgress.seen, ...unseen]
+    persist()
   },
 
   /** Replay a reached level for a better rating; progression stays where it is. */
@@ -623,6 +727,20 @@ const rating = computed(() => {
   const s = session.value
   return s && status.value !== 'loading' && status.value !== 'error' ? ratingFor(s.state.mistakes, s.state.hintsUsed) : null
 })
+/** Endless tiers opened by the solved progression levels. */
+const unlocked = computed(() => unlockedTiers(progress.completed.map((c) => c.level)))
+/** The Endless tab as the levels sheet shows it. */
+const endlessTiers = computed(() =>
+  ENDLESS_TIERS.map((tier) => ({
+    tier,
+    sizes: ENDLESS_SIZES[tier],
+    unlockLevel: unlockLevel(tier),
+    unlocked: unlocked.value.includes(tier),
+    seen: endlessProgress.seen.includes(tier),
+    started: endlessProgress.active.some((a) => a.tier === tier),
+    playing: endless.value === tier,
+  })),
+)
 const completedByLevel = computed(() => new Map(progress.completed.map((c) => [c.level, c])))
 /** Today's puzzle as the levels sheet shows it: its result once solved, else what it will be. */
 const todayDaily = computed(() => {
@@ -653,6 +771,12 @@ export function useGame() {
     replay,
     daily,
     todayDaily,
+    endless,
+    endlessTiers,
+    endlessUnlocked: computed(() => unlocked.value.length > 0),
+    /** Endless has opened but its tab has never been looked at. */
+    endlessUnvisited: computed(() => unlocked.value.length > 0 && endlessProgress.seen.length === 0),
+    lastUnlock,
     rating,
     shimmer,
     completedByLevel,
