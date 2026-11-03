@@ -84,6 +84,8 @@ const hintView = computed(() => {
   if (!h) return guideView.value
   const roles = new Map<number, HintRole>()
   const steps = new Map<number, number>()
+  // A nudge only rings where to look.
+  if (game.hintStage.value === 'nudge') return { roles, steps, focus: new Set(h.focus) }
   if (h.kind === 'deduction') {
     for (const c of h.eliminate) roles.set(c, h.probe === c ? 'probe' : 'eliminate')
     if (h.place !== undefined) roles.set(h.place, 'place')

@@ -119,4 +119,10 @@ describe('persistence', () => {
     expect(data.endless.unlocked).toEqual(['hard', 'easy', 'master'])
     expect(data.endless.stats).toEqual({ easy: { solved: 4, bestMs: 61000 }, hard: { solved: 2, bestMs: null } })
   })
+
+  it('tells a save from before tips apart, and keeps only known techniques', () => {
+    expect(parseSave(JSON.stringify({ v: 1, level: 40 })).tips).toBeNull()
+    const tips = { techniques: ['neighborhood', 'magic', 'neighborhood'], autoCross: 'yes' }
+    expect(parseSave(JSON.stringify({ v: 1, tips })).tips).toEqual({ techniques: ['neighborhood'], autoCross: false })
+  })
 })

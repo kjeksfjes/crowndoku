@@ -21,6 +21,8 @@ export type Hint =
       /** Crowns a forcing step's chain would place, in order (numbered on the board). */
       chain?: number[]
       message: string
+      /** Where to look, without giving the step away: the first stage of a hint. */
+      nudge: string
     }
   | {
       kind: 'reveal'
@@ -42,6 +44,25 @@ function listUnits(ctx: LogicContext, units: number[]): string {
   const nums = units.map((u) => unitIndex(ctx, u) + 1).sort((a, b) => a - b)
   const joined = nums.length === 1 ? `${nums[0]}` : `${nums.slice(0, -1).join(', ')} and ${nums[nums.length - 1]}`
   return `${kind === 'row' ? plural(nums.length, 'row', 'rows') : plural(nums.length, 'column', 'columns')} ${joined}`
+}
+
+/** Points at the units a step is about and asks the question that finds it. */
+function nudgeFor(ctx: LogicContext, d: Deduction): string {
+  const [u] = d.units
+  const regions = unitKind(ctx, u) === 'region'
+  const where = d.units.length > 1 ? (regions ? 'the highlighted regions' : listUnits(ctx, d.units)) : unitName(ctx, u)
+  switch (d.technique) {
+    case 'single':
+      return `Look at ${where}. How many open cells does it have left?`
+    case 'confinement':
+      return regions ? `Look at ${where}. Which row or column are all its open cells in?` : `Look at ${where}. Which region are all its open cells in?`
+    case 'neighborhood':
+      return `Look at ${where}. Is there a cell outside it whose crown would rule out all of its open cells?`
+    case 'hallSet':
+      return `Look at ${where} together. Which ${regions ? 'rows or columns' : 'regions'} do their open cells fit in?`
+    case 'forcing':
+      return `Look at ${where}. Imagine a crown on an open cell elsewhere and follow the rules: one such crown leaves it no room.`
+  }
 }
 
 function explain(ctx: LogicContext, d: Deduction): string {
@@ -144,6 +165,7 @@ export function findHint(puzzle: Puzzle, crowns: readonly number[], crosses: rea
       probe: d.probe,
       chain: d.chain?.flatMap((s) => (s.place === undefined ? [] : [s.place])),
       message: explain(ctx, d),
+      nudge: nudgeFor(ctx, d),
     }
   }
 

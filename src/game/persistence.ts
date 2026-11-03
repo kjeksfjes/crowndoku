@@ -1,4 +1,5 @@
-import { DIFFICULTIES, type Difficulty, type Puzzle } from '../engine/types'
+import { TECHNIQUES } from '../engine/logic'
+import { DIFFICULTIES, type Difficulty, type Puzzle, type Technique } from '../engine/types'
 import { isEndlessTier, type EndlessTier } from './endless'
 import { CROSS, CROWN, HISTORY_LIMIT, MISS, type HistoryMark, type Mark, type SessionState, type Transaction, type TxKind } from './session'
 
@@ -38,7 +39,7 @@ export const DEFAULT_SETTINGS: Settings = {
   theme: 'system',
   sound: true,
   volume: 0.7,
-  autoEliminate: true,
+  autoEliminate: false,
   haptics: true,
   experimentalHaptics: false,
   regionSpacing: false,
@@ -115,6 +116,17 @@ export interface SaveData {
    * new ones can be marked.
    */
   endless: { active: EndlessActive[]; unlocked: EndlessTier[]; seen: EndlessTier[]; stats: Partial<Record<EndlessTier, EndlessStats>> }
+  /**
+   * One-time tips already given: the techniques introduced so far, and
+   * whether auto-cross has been suggested. Null in a save from before tips,
+   * so the store can tell an existing player from a new one.
+   */
+  tips: Tips | null
+}
+
+export interface Tips {
+  techniques: Technique[]
+  autoCross: boolean
 }
 
 /** Kinds are stored by index, so retired slots stay reserved (null). */
@@ -195,6 +207,12 @@ function parseEndless(raw: unknown): SaveData['endless'] {
   return { active, unlocked, seen, stats }
 }
 
+function parseTips(raw: unknown): Tips | null {
+  if (!isObj(raw)) return null
+  const techniques = Array.isArray(raw.techniques) ? [...new Set(raw.techniques.filter((t): t is Technique => TECHNIQUES.includes(t as Technique)))] : []
+  return { techniques, autoCross: raw.autoCross === true }
+}
+
 export function parseSave(json: string | null): SaveData {
   let raw: unknown = null
   if (json) {
@@ -214,6 +232,7 @@ export function parseSave(json: string | null): SaveData {
     active: parseActive(data.active),
     daily: parseDaily(data.daily),
     endless: parseEndless(data.endless),
+    tips: parseTips(data.tips),
   }
 }
 

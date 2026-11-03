@@ -37,7 +37,6 @@ export function runJob(job: GenerateJob): GenerateResult {
 const TUTORIAL = {
   size: 5,
   seed: 230,
-  // prettier-ignore
   regions: [
     0, 1, 1, 1, 2,
     3, 1, 1, 2, 2,

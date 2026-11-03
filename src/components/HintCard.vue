@@ -1,8 +1,9 @@
 <script setup lang="ts">
 import type { Hint } from '../engine/hints'
 
-const props = defineProps<{ hint: Hint }>()
-defineEmits<{ apply: []; dismiss: [] }>()
+/** 'nudge': only where to look, with Show me for the rest. */
+const props = defineProps<{ hint: Hint; stage: 'nudge' | 'full' }>()
+defineEmits<{ apply: []; reveal: []; dismiss: [] }>()
 
 const applyLabel = () => {
   const h = props.hint
@@ -14,10 +15,11 @@ const applyLabel = () => {
 
 <template>
   <section class="hint-card" role="status" aria-live="polite" data-testid="hint">
-    <p class="hint-text">{{ hint.message }}</p>
+    <p class="hint-text">{{ stage === 'nudge' && hint.kind === 'deduction' ? hint.nudge : hint.message }}</p>
     <div class="hint-actions">
       <button type="button" class="btn btn-quiet" @click="$emit('dismiss')">Got it</button>
-      <button v-if="applyLabel()" type="button" class="btn btn-gold" data-sound="none" @click="$emit('apply')">{{ applyLabel() }}</button>
+      <button v-if="stage === 'nudge'" type="button" class="btn btn-gold" @click="$emit('reveal')">Show me</button>
+      <button v-else-if="applyLabel()" type="button" class="btn btn-gold" data-sound="none" @click="$emit('apply')">{{ applyLabel() }}</button>
     </div>
   </section>
 </template>

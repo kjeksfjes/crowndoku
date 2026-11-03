@@ -1,18 +1,15 @@
 <script setup lang="ts">
-/**
- * A card in the hint card's place: the walkthrough's next move with a way
- * out ('skip'), its last card ('go'), or a one-off notice ('ok').
- */
-defineProps<{ message: string; action: 'skip' | 'go' | 'ok' }>()
-defineEmits<{ done: [] }>()
-const LABELS = { skip: 'Skip', go: "Let's go", ok: 'OK' }
+import type { Card } from '../game/store'
+
+/** A card in the hint card's place: the walkthrough's next move, or a one-off tip. */
+defineProps<{ message: string; actions: Card['actions'] }>()
 </script>
 
 <template>
   <section class="guide-card" role="status" aria-live="polite" data-testid="guide">
     <p class="guide-text">{{ message }}</p>
     <div class="guide-actions">
-      <button type="button" class="btn" :class="action === 'go' ? 'btn-gold' : 'btn-quiet'" @click="$emit('done')">{{ LABELS[action] }}</button>
+      <button v-for="a in actions" :key="a.label" type="button" class="btn" :class="a.primary ? 'btn-gold' : 'btn-quiet'" @click="a.run()">{{ a.label }}</button>
     </div>
   </section>
 </template>

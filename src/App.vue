@@ -122,15 +122,16 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKeydown))
 
     <footer class="app-bottom">
       <Transition name="swap" mode="out-in">
-        <HintCard v-if="game.hint.value" :key="game.hint.value.message" :hint="game.hint.value" @apply="actions.applyHint()" @dismiss="actions.dismissHint()" />
-        <GuideCard
-          v-else-if="game.guide.value"
-          :key="game.guide.value.id"
-          :message="game.guide.value.message"
-          :action="game.guide.value.id === 'finish' ? 'go' : 'skip'"
-          @done="game.guide.value.id === 'finish' ? actions.finishWalkthrough() : actions.skipWalkthrough()"
+        <HintCard
+          v-if="game.hint.value"
+          :key="game.hint.value.message"
+          :hint="game.hint.value"
+          :stage="game.hintStage.value"
+          @apply="actions.applyHint()"
+          @reveal="actions.revealHint()"
+          @dismiss="actions.dismissHint()"
         />
-        <GuideCard v-else-if="game.notice.value" key="notice" :message="game.notice.value" action="ok" @done="actions.dismissNotice()" />
+        <GuideCard v-else-if="game.card.value" :key="game.card.value.id" :message="game.card.value.message" :actions="game.card.value.actions" />
         <ControlBar
           v-else
           :can-undo="game.canUndo.value"

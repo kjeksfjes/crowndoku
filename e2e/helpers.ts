@@ -17,7 +17,9 @@ export async function openGame(page: Page, opts: { autoEliminate?: boolean } = {
   await page.addInitScript(
     ([key, auto]) => {
       if (!localStorage.getItem(key)) {
-        localStorage.setItem(key, JSON.stringify({ v: 1, settings: { seenIntro: true, autoEliminate: auto, sound: false } }))
+        // Tips already given, so no tip card covers the controls mid-test.
+        const tips = { techniques: ['confinement', 'neighborhood', 'hallSet', 'forcing'], autoCross: true }
+        localStorage.setItem(key, JSON.stringify({ v: 1, settings: { seenIntro: true, autoEliminate: auto, sound: false }, tips }))
       }
     },
     [STORAGE_KEY, opts.autoEliminate ?? true] as const,

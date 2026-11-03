@@ -2,7 +2,7 @@ import { computed, reactive, ref, shallowRef, watch } from 'vue'
 import { findHint, type Hint } from '../engine/hints'
 import { GENERATOR_VERSION } from '../engine/generator'
 import { levelConfig } from '../engine/progression'
-import { DIFFICULTY_LABELS, type Puzzle } from '../engine/types'
+import { DIFFICULTY_LABELS, type Puzzle, type Technique } from '../engine/types'
 import { GameSession, CROWN, MISS } from './session'
 import {
   encodeHistory,
@@ -30,6 +30,7 @@ import { regionCells } from '../engine/rules'
 import { dailyPuzzle, dateKey } from './daily'
 import { ENDLESS_SIZES, ENDLESS_TIERS, endlessPuzzle, randomSeed, unlockLevel, unlockedTiers, type EndlessTier } from './endless'
 import { walkthroughStep } from './walkthrough'
+import type { Tips } from './persistence'
 
 /**
  * App-wide game store: wraps a GameSession with Vue reactivity and adds the
@@ -50,6 +51,8 @@ const loadError = ref<string | null>(null)
 const session = shallowRef<GameSession | null>(null)
 const level = ref(saved.level)
 const hint = shallowRef<Hint | null>(null)
+/** A step's hint first only points where to look ('nudge'), then explains it in full. */
+const hintStage = ref<'nudge' | 'full'>('full')
 const errorFlash = reactive(new Map<number, number>())
 const announcement = ref('')
 const lastCompletion = ref<CompletedLevel | null>(null)
@@ -71,6 +74,24 @@ const today = ref(dateKey())
 /** Playing an endless puzzle (its tier). Away from the progression; each tier's game is saved. */
 const endless = ref<EndlessTier | null>(null)
 const endlessProgress = reactive<SaveData['endless']>({ ...saved.endless })
+/** Techniques the "new trick" cards cover, and the difficulty each first turns up at. */
+const INTRO_TECHNIQUES: [Technique, EndlessTier][] = [
+  ['confinement', 'easy'],
+  ['neighborhood', 'medium'],
+  ['hallSet', 'medium'],
+  ['forcing', 'master'],
+]
+/**
+ * One-time tips already given. A save from before tips belongs to an existing
+ * player: they count as introduced to the techniques of levels they've passed,
+ * and as having chosen their auto-cross setting.
+ */
+const tips = reactive<Tips>(
+  saved.tips ??
+    (saved.level === 1 && saved.completed.length === 0
+      ? { techniques: [], autoCross: false }
+      : { techniques: INTRO_TECHNIQUES.filter(([, d]) => saved.level > unlockLevel(d)).map(([t]) => t), autoCross: true }),
+)
 /** The next puzzle per tier, picked ahead so it can be generated in the background. */
 const nextEndless = new Map<EndlessTier, CustomPuzzle>()
 /** The tier's totals after the last endless solve; `best` when that solve set the tier's first or a faster best time. */
@@ -187,6 +208,7 @@ function persist() {
     active: activeSave(),
     daily: { completed: dailyProgress.completed, active: dailyProgress.active },
     endless: { active: endlessProgress.active, unlocked: endlessProgress.unlocked, seen: endlessProgress.seen, stats: endlessProgress.stats },
+    tips: { techniques: tips.techniques, autoCross: tips.autoCross },
   })
 }
 
@@ -208,8 +230,15 @@ const introActive = computed(
     level.value === 1 &&
     ((!settings.seenIntro && !awayFromProgression()) || (guidedReplay.value && replay.value === 1)),
 )
-/** A one-off line in the hint card's place, such as where help lives after skipping the walkthrough. */
-const notice = ref<string | null>(null)
+/** A card in the hint card's place: its text and buttons. */
+export interface Card {
+  id: string
+  message: string
+  actions: { label: string; primary?: boolean; run: () => void }[]
+}
+/** A one-off card, such as a tip; it goes away with the next move. */
+const tip = shallowRef<Card | null>(null)
+const dismissTip = () => (tip.value = null)
 /** The walkthrough has the player cross out cells by hand, so it holds auto-cross off. */
 const autoCrossOn = computed(() => settings.autoEliminate && !introActive.value)
 
@@ -279,7 +308,9 @@ function lockedFeedback(s: GameSession, cell: number) {
 function changed() {
   boardVersion++
   hint.value = null
-  notice.value = null
+  tip.value = null
+  noteHandCrossing()
+  scheduleTips()
   persist()
 }
 
@@ -618,21 +649,33 @@ export const actions = {
     changed()
   },
 
+  /** First press: where to look. Second press (or Show me): the full step. Third: away. */
   showHint() {
     const s = playable()
     if (!s) return
     if (hint.value) {
+      if (hintStage.value === 'nudge') return actions.revealHint()
       hint.value = null
       return
     }
     const h = findHint(s.puzzle, s.crownCells(), s.crossCells())
+    // One slip per board state, charged at the first stage: the pointer is help too.
     if (hintCountedAt !== boardVersion) {
       hintCountedAt = boardVersion
       s.recordHintUsed()
       persist()
     }
+    tip.value = null
     hint.value = h
+    hintStage.value = h.kind === 'deduction' ? 'nudge' : 'full'
     play('hint')
+    announce(h.kind === 'deduction' ? h.nudge : h.message)
+  },
+
+  revealHint() {
+    const h = hint.value
+    if (!h || hintStage.value === 'full') return
+    hintStage.value = 'full'
     announce(h.message)
   },
 
@@ -730,11 +773,11 @@ export const actions = {
   /** Skipping the walkthrough says where it can be found again. */
   skipWalkthrough() {
     endWalkthrough()
-    notice.value = 'No problem. How to play in Settings has the rules, and can run this walkthrough again.'
-  },
-
-  dismissNotice() {
-    notice.value = null
+    tip.value = {
+      id: 'skipped',
+      message: 'No problem. How to play in Settings has the rules, and can run this walkthrough again.',
+      actions: [{ label: 'OK', run: dismissTip }],
+    }
   },
 
   /** How to play's guided first level: a fresh level 1 if that's where the player is, else a replay of it. */
@@ -787,6 +830,92 @@ function endWalkthrough() {
   settings.seenIntro = true
   guidedReplay.value = false
 }
+
+const guideCard = computed<Card | null>(() => {
+  const g = guide.value
+  if (!g) return null
+  const finish = g.id === 'finish'
+  return {
+    id: g.id,
+    message: g.message,
+    actions: [finish ? { label: "Let's go", primary: true, run: () => actions.finishWalkthrough() } : { label: 'Skip', run: () => actions.skipWalkthrough() }],
+  }
+})
+
+// ---- one-time tips ----
+const TECHNIQUE_INTROS: Partial<Record<Technique, string>> = {
+  confinement:
+    "New trick: when all of a region's open cells sit in one row or column, that line's crown belongs to the region, so the rest of the line is out. It works the other way round too.",
+  neighborhood: "New trick: if a crown on a cell would rule out every open cell of some row, column or region, that cell can't hold a crown.",
+  hallSet:
+    "New trick: when two regions only have open cells in the same two rows (or columns), those rows' crowns belong to them, so everything else in those rows is out.",
+  forcing: 'New trick: imagine a crown on a cell and follow the rules. If some row, column or region runs out of room, that cell is out.',
+}
+/** Crosses placed by hand on cells a crown already rules out, before auto-cross is suggested. */
+const HAND_CROSSES_FOR_TIP = 10
+/** How long the board must sit still before a tip shows, so a card never lands mid-move. */
+const TIP_DELAY_MS = 1200
+let tipTimer: ReturnType<typeof setTimeout> | undefined
+/** The player has crossed out plenty by hand; suggest auto-cross at the start of their next puzzle. */
+let autoCrossTipDue = false
+
+function noteHandCrossing() {
+  const s = session.value
+  if (!s || settings.autoEliminate || tips.autoCross || introActive.value) return
+  const ruledOut = s.attackedMask()
+  if (s.crossCells().filter((c) => ruledOut[c]).length >= HAND_CROSSES_FOR_TIP) autoCrossTipDue = true
+}
+
+function scheduleTips() {
+  clearTimeout(tipTimer)
+  tipTimer = setTimeout(showDueTip, TIP_DELAY_MS)
+}
+
+function showDueTip() {
+  const s = playable()
+  if (!s || hint.value || guide.value || tip.value) return
+  if (autoCrossTipDue && !settings.autoEliminate && s.state.history.length === 0 && s.crownCount() === 0) {
+    autoCrossTipDue = false
+    tips.autoCross = true
+    persist()
+    tip.value = {
+      id: 'autoCross',
+      message: 'Tip: Auto-cross can cross out everything a crown rules out for you. You can switch it in Settings any time.',
+      actions: [
+        { label: 'No thanks', run: dismissTip },
+        { label: 'Turn it on', primary: true, run: () => ((settings.autoEliminate = true), dismissTip()) },
+      ],
+    }
+    return
+  }
+  const unseen = INTRO_TECHNIQUES.map(([t]) => t).filter((t) => !tips.techniques.includes(t) && s.puzzle.rating.counts[t] > 0)
+  if (!unseen.length) return
+  const h = findHint(s.puzzle, s.crownCells(), s.crossCells())
+  if (h.kind !== 'deduction' || !unseen.includes(h.deduction.technique)) return
+  const technique = h.deduction.technique
+  tips.techniques = [...tips.techniques, technique]
+  persist()
+  tip.value = {
+    id: technique,
+    message: TECHNIQUE_INTROS[technique]!,
+    actions: [
+      { label: "I'll find it", run: dismissTip },
+      // Being shown a technique for the first time costs no crown.
+      { label: 'Show me', primary: true, run: () => showFreeHint(h) },
+    ],
+  }
+}
+
+function showFreeHint(h: Hint) {
+  tip.value = null
+  hint.value = h
+  hintStage.value = 'full'
+  play('hint')
+  announce(h.message)
+}
+
+// A new board: tips come once it has settled.
+watch(session, scheduleTips)
 const crownCount = computed(() => session.value?.state.marks.filter((m) => m === CROWN).length ?? 0)
 const canUndo = computed(() => status.value === 'playing' && (session.value?.state.history.length ?? 0) > 0)
 /** Crowns still at stake on the current board. */
@@ -847,7 +976,8 @@ export function useGame() {
     lastCompletion,
     autoCross,
     guide,
-    notice,
+    hintStage,
+    card: computed<Card | null>(() => guideCard.value ?? tip.value),
     crownCount,
     canUndo,
     generation,

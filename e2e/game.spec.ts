@@ -137,7 +137,10 @@ test.describe('rules and progress', () => {
     await page.getByRole('button', { name: 'Hint' }).click()
     const hint = page.getByTestId('hint')
     await expect(hint).toBeVisible()
-    await expect(hint).not.toHaveText('')
+    // First only where to look; Show me gives the step itself.
+    await expect(hint).toContainText('Look at')
+    await hint.getByRole('button', { name: 'Show me' }).click()
+    await expect(hint).not.toContainText('Look at')
     // Whether the step crosses out or places a crown, applying it fills cells.
     const empty = page.getByRole('gridcell', { name: /, empty$/ })
     const before = await empty.count()
@@ -205,6 +208,28 @@ test.describe('walkthrough', () => {
     await page.getByRole('button', { name: 'Play the guided first level' }).click()
     await expect(guide).toContainText('Double-tap')
     await expect(crownIn(page, first.place!)).toHaveCount(0)
+  })
+})
+
+test.describe('tips', () => {
+  test('a technique is introduced once, when the board first needs it, and showing it is free', async ({ page }) => {
+    // Level 2 opens with a confinement step; this player hasn't met one yet.
+    await page.addInitScript((key) => {
+      if (sessionStorage.getItem('planted')) return
+      sessionStorage.setItem('planted', '1')
+      const completed = [{ level: 1, timeMs: 60000, mistakes: 0, hints: 0 }]
+      localStorage.setItem(key, JSON.stringify({ v: 1, level: 2, completed, settings: { seenIntro: true, sound: false }, tips: { techniques: [], autoCross: true } }))
+    }, STORAGE_KEY)
+    await page.goto('/')
+    const card = page.getByTestId('guide')
+    await expect(card).toContainText('New trick')
+    await card.getByRole('button', { name: 'Show me' }).click()
+    await expect(page.getByTestId('hint').getByRole('button', { name: /Cross out/ })).toBeVisible()
+    await expect(page.getByTestId('rating')).toHaveAttribute('aria-label', '3 of 3 crowns at stake')
+    await page.reload()
+    await page.locator('.cell').first().waitFor()
+    await page.waitForTimeout(1600)
+    await expect(card).toHaveCount(0)
   })
 })
 
