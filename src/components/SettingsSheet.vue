@@ -31,6 +31,13 @@ function doReset() {
 <template>
   <SheetDialog :open="open" title="Settings" @close="emit('close')">
     <div class="group">
+      <button type="button" class="row row-button" data-sound="none" @click="emit('howTo')">
+        <span class="row-title">How to play</span>
+        <span aria-hidden="true" class="chev">›</span>
+      </button>
+    </div>
+
+    <div class="group">
       <label class="row">
         <span class="row-text">
           <span class="row-title">Sound</span>
@@ -99,10 +106,6 @@ function doReset() {
     </div>
 
     <div class="group">
-      <button type="button" class="row row-button" data-sound="none" @click="emit('howTo')">
-        <span class="row-title">How to play</span>
-        <span aria-hidden="true" class="chev">›</span>
-      </button>
       <div v-if="!confirmReset" class="row">
         <span class="row-title">Clear crosses</span>
         <button type="button" class="btn btn-quiet small" @click="confirmReset = true">Clear</button>

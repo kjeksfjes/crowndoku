@@ -5,48 +5,141 @@ import { PALETTE, regionColor } from '../ui/palette'
 
 defineProps<{ open: boolean; firstTime: boolean }>()
 const emit = defineEmits<{ close: [] }>()
+
+const color = (name: string) => regionColor(PALETTE.findIndex((p) => p.name === name))
 /** Demo tiles in region colours, so they match the board in either theme. */
-const tile = (name: string) => ({ background: regionColor(PALETTE.findIndex((p) => p.name === name)) })
+const tile = (name: string) => ({ background: color(name) })
 /** A crossed-out tile, faded like on the board. */
-const crossedTile = (name: string) => ({
-  background: `color-mix(in oklab, ${regionColor(PALETTE.findIndex((p) => p.name === name))} var(--crossed-keep), var(--board-bg))`,
-})
+const crossedTile = (name: string) => ({ background: `color-mix(in oklab, ${color(name)} var(--crossed-keep), var(--board-bg))` })
+
+/**
+ * Each rule as a 3×3 board: a crown in the middle and the cells that rule
+ * crosses out. The colour rule uses two regions so the colour is what counts.
+ */
+const L = 'butter'
+const O = 'sky'
+const RULES: { text: string; colors: string[]; crossed: number[] }[] = [
+  { text: 'One crown in every color', colors: [L, L, O, L, L, O, L, O, O], crossed: [0, 1, 3, 6] },
+  { text: 'One crown in every row and column', colors: Array(9).fill('periwinkle'), crossed: [1, 3, 5, 7] },
+  { text: 'Crowns never touch, not even diagonally', colors: Array(9).fill('rose'), crossed: [0, 1, 2, 3, 5, 6, 7, 8] },
+]
+const CROWN = 4
+
+/** The gestures as a strip of three tiles, with the touch drawn over them. */
+const GESTURES: { kind: 'tap' | 'drag' | 'double'; color: string; marks: ('cross' | 'crown' | null)[]; verb: string; text: string }[] = [
+  { kind: 'tap', color: 'butter', marks: [null, 'cross', null], verb: 'Tap', text: "to mark a cell you've ruled out. Tap again to clear it." },
+  { kind: 'drag', color: 'sky', marks: ['cross', 'cross', 'cross'], verb: 'Drag', text: 'across cells to mark several at once.' },
+  { kind: 'double', color: 'sage', marks: [null, 'crown', null], verb: 'Double-tap', text: 'to place a crown. A wrong guess turns into a red cross.' },
+]
 </script>
 
 <template>
   <SheetDialog :open="open" :title="firstTime ? 'Welcome to Crowndoku' : 'How to play'" @close="emit('close')">
-    <p class="lead">Place one crown in every <strong>row</strong>, every <strong>column</strong> and every <strong>colored region</strong>.</p>
-    <p class="lead">Crowns may never touch – not even diagonally. Every puzzle has exactly one solution, and you can always reach it by logic alone.</p>
+    <p class="lead">Fill the board with crowns. Three rules decide where they go:</p>
+    <ul class="rules">
+      <li v-for="rule in RULES" :key="rule.text">
+        <span class="mini" aria-hidden="true">
+          <span v-for="(c, i) in rule.colors" :key="i" class="mini-cell" :style="rule.crossed.includes(i) ? crossedTile(c) : tile(c)">
+            <CrownIcon v-if="i === CROWN" />
+            <svg v-else-if="rule.crossed.includes(i)" viewBox="0 0 24 24" class="x"><use href="#i-cross" /></svg>
+          </span>
+        </span>
+        <span class="rule-text">{{ rule.text }}</span>
+      </li>
+    </ul>
+    <p class="note">Every puzzle has exactly one solution, and logic alone always gets you there.</p>
+
+    <h3 class="section">Controls</h3>
     <ul class="gestures">
-      <li>
-        <span class="demo" :style="crossedTile('butter')"><svg viewBox="0 0 24 24" class="x"><use href="#i-cross" /></svg></span>
-        <span><strong>Tap</strong> to mark a cell you've ruled out. Tap again to clear it.</span>
-      </li>
-      <li>
-        <span class="demo drag" :style="crossedTile('sky')"><svg v-for="i in 3" :key="i" viewBox="0 0 24 24" class="x"><use href="#i-cross" /></svg></span>
-        <span><strong>Drag</strong> across cells to mark several at once.</span>
-      </li>
-      <li>
-        <span class="demo" :style="tile('butter')"><CrownIcon /></span>
-        <span><strong>Double-tap</strong> to place a crown. A wrong guess turns into a red cross.</span>
+      <li v-for="g in GESTURES" :key="g.kind">
+        <span class="strip" aria-hidden="true">
+          <span v-for="(m, i) in g.marks" :key="i" class="mini-cell" :style="m === 'cross' ? crossedTile(g.color) : tile(g.color)">
+            <CrownIcon v-if="m === 'crown'" />
+            <svg v-else-if="m === 'cross'" viewBox="0 0 24 24" class="x"><use href="#i-cross" /></svg>
+          </span>
+          <svg class="touch" viewBox="0 0 70 26">
+            <path v-if="g.kind === 'drag'" d="M13 13H57" class="trail" />
+            <circle :cx="g.kind === 'drag' ? 57 : 35" cy="13" r="12" class="ring" />
+            <circle v-if="g.kind === 'double'" cx="35" cy="13" r="15.5" class="ring outer" />
+          </svg>
+        </span>
+        <span><strong>{{ g.verb }}</strong> {{ g.text }}</span>
       </li>
     </ul>
     <p class="keys">On a keyboard: arrows move, <kbd>Space</kbd> marks, <kbd>Enter</kbd> places a crown, <kbd>Ctrl</kbd>+<kbd>Z</kbd> undoes, <kbd>H</kbd> asks for a hint.</p>
+    <p v-if="firstTime" class="keys">You can open this again from Settings.</p>
     <button type="button" class="btn btn-gold start" data-sound="none" @click="emit('close')">{{ firstTime ? "Let's play" : 'Back to the puzzle' }}</button>
   </SheetDialog>
 </template>
 
 <style scoped>
 .lead {
-  margin: 6px 0 10px;
+  margin: 6px 0 12px;
   line-height: 1.45;
+}
+.rules {
+  list-style: none;
+  padding: 0;
+  margin: 0;
+  display: grid;
+  gap: 8px;
+}
+.rules li {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  padding: 10px 12px;
+  border-radius: 16px;
+  background: var(--bg);
+}
+.mini {
+  flex: none;
+  display: grid;
+  grid-template-columns: repeat(3, 20px);
+  grid-template-rows: repeat(3, 20px);
+  gap: 2px;
+  padding: 3px;
+  border-radius: 8px;
+  background: var(--board-bg);
+}
+.mini-cell {
+  display: grid;
+  place-items: center;
+  border-radius: 4px;
+}
+.mini-cell .x {
+  width: 12px;
+  height: 12px;
+  color: var(--mark);
+}
+.mini-cell .crown-icon {
+  width: 17px;
+  height: 17px;
+}
+.rule-text {
+  font-weight: 700;
+  line-height: 1.3;
+}
+.note {
+  margin: 12px 0 0;
+  font-size: 0.9rem;
+  line-height: 1.45;
+  color: var(--ink-soft);
+}
+.section {
+  margin: 22px 0 0;
+  font-size: 0.72rem;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--ink-soft);
 }
 .gestures {
   list-style: none;
   padding: 0;
-  margin: 18px 0;
+  margin: 14px 0 18px;
   display: grid;
-  gap: 12px;
+  gap: 16px;
 }
 .gestures li {
   display: flex;
@@ -55,30 +148,41 @@ const crossedTile = (name: string) => ({
   line-height: 1.35;
   font-size: 0.95rem;
 }
-.demo {
+.strip {
+  position: relative;
   flex: none;
-  width: 58px;
-  height: 44px;
-  border-radius: 12px;
   display: grid;
-  place-items: center;
+  grid-template-columns: repeat(3, 20px);
+  grid-template-rows: 20px;
+  gap: 2px;
+  padding: 3px;
+  border-radius: 8px;
+  background: var(--board-bg);
 }
-.demo.drag {
-  display: flex;
-  justify-content: center;
-  gap: 0;
+/* The touch: rings for taps, a trail ending in a fingertip for a drag. */
+.touch {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+  pointer-events: none;
 }
-.demo .x {
-  width: 22px;
-  height: 22px;
-  color: var(--mark);
+.ring {
+  fill: none;
+  stroke: var(--ink);
+  stroke-width: 1.5;
+  opacity: 0.5;
 }
-.demo.drag .x {
-  width: 17px;
+.ring.outer {
+  stroke-width: 1.25;
+  opacity: 0.25;
 }
-.demo .crown-icon {
-  width: 32px;
-  height: 32px;
+.trail {
+  stroke: var(--ink);
+  stroke-width: 3;
+  stroke-linecap: round;
+  opacity: 0.2;
 }
 .keys {
   font-size: 0.82rem;
