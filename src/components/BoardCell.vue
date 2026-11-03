@@ -104,7 +104,7 @@ const sheenStyle = computed(() => {
     :data-cell="index"
     :tabindex="tabbable ? 0 : -1"
     :aria-label="label"
-    :class="[`focus-${focus}`, { 'has-crown': mark === 'crown' }]"
+    :class="[`focus-${focus}`, { 'has-crown': mark === 'crown', 'is-crossed': mark === 'cross' || mark === 'auto' || mark === 'miss' }]"
     :style="{ '--cell-color': color, '--wave-at': `${waveAt}ms` }"
   >
     <span class="tile" :class="{ 'top-edge': edges & 1 }" :style="tileStyle" aria-hidden="true">
@@ -158,6 +158,11 @@ const sheenStyle = computed(() => {
   box-shadow:
     inset 0 1px 0 var(--highlight),
     inset 0 -1.5px 0 var(--tile-shade);
+  transition: background-color 0.3s ease;
+}
+/* Crossed-out tiles fade toward the tray, so the cells still open stand out at a glance. */
+.is-crossed .tile {
+  background: color-mix(in oklab, var(--cell-color) var(--crossed-keep), var(--board-bg));
 }
 .cell:focus-visible {
   z-index: 2;
@@ -262,9 +267,9 @@ const sheenStyle = computed(() => {
     color 0.5s ease,
     opacity 0.3s;
 }
-/* Same size as a manual cross; lighter, so player marks still stand out. */
+/* Same size as a manual cross; a little lighter, so player marks still stand out. */
 .cross.is-auto {
-  opacity: 0.55;
+  opacity: 0.68;
 }
 /* A permanent miss: a muted red cross, set apart from the player's own marks. */
 .cross.is-miss {

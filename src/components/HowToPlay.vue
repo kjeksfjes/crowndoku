@@ -7,6 +7,10 @@ defineProps<{ open: boolean; firstTime: boolean }>()
 const emit = defineEmits<{ close: [] }>()
 /** Demo tiles in region colours, so they match the board in either theme. */
 const tile = (name: string) => ({ background: regionColor(PALETTE.findIndex((p) => p.name === name)) })
+/** A crossed-out tile, faded like on the board. */
+const crossedTile = (name: string) => ({
+  background: `color-mix(in oklab, ${regionColor(PALETTE.findIndex((p) => p.name === name))} var(--crossed-keep), var(--board-bg))`,
+})
 </script>
 
 <template>
@@ -15,11 +19,11 @@ const tile = (name: string) => ({ background: regionColor(PALETTE.findIndex((p) 
     <p class="lead">Crowns may never touch – not even diagonally. Every puzzle has exactly one solution, and you can always reach it by logic alone.</p>
     <ul class="gestures">
       <li>
-        <span class="demo" :style="tile('butter')"><svg viewBox="0 0 24 24" class="x"><use href="#i-cross" /></svg></span>
+        <span class="demo" :style="crossedTile('butter')"><svg viewBox="0 0 24 24" class="x"><use href="#i-cross" /></svg></span>
         <span><strong>Tap</strong> to mark a cell you've ruled out. Tap again to clear it.</span>
       </li>
       <li>
-        <span class="demo drag" :style="tile('sky')"><svg v-for="i in 3" :key="i" viewBox="0 0 24 24" class="x"><use href="#i-cross" /></svg></span>
+        <span class="demo drag" :style="crossedTile('sky')"><svg v-for="i in 3" :key="i" viewBox="0 0 24 24" class="x"><use href="#i-cross" /></svg></span>
         <span><strong>Drag</strong> across cells to mark several at once.</span>
       </li>
       <li>

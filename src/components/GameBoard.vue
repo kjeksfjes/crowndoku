@@ -429,6 +429,10 @@ function onKeydown(e: KeyboardEvent) {
     opacity 0.3s ease-in,
     scale 0.3s ease-in;
 }
+/* Crossed tiles regain their full colour as the marks clear. */
+.board.is-complete :deep(.is-crossed .tile) {
+  background: var(--cell-color);
+}
 /* Concave corners round off as the regions merge: the tile corner is cut back and the fillet fills in. */
 .board.is-complete :deep(.tile) {
   mask-image: var(--fillet-mask, none);
@@ -455,7 +459,8 @@ function onKeydown(e: KeyboardEvent) {
   display: none;
 }
 .board.finale-skip,
-.board.finale-skip :deep(.cross) {
+.board.finale-skip :deep(.cross),
+.board.finale-skip :deep(.tile) {
   transition: none;
 }
 @keyframes crown-wave {

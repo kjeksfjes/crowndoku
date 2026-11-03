@@ -21,10 +21,15 @@
   --ink-soft: light-dark(#6f5f50, oklch(0.79 0.02 75));
   --ink-faint: light-dark(#a49482, oklch(0.63 0.02 70));
   --line: light-dark(rgba(84, 60, 38, 0.12), rgba(255, 240, 220, 0.1));
+  /* Crossed-out tiles keep this much of their colour, the rest fading toward
+     the tray, so open cells stand out (BoardCell, HowToPlay). Dark mode keeps
+     more (below): fading toward its near-black tray drains colour fast. */
+  --crossed-keep: 62%;
   /* Marks on tiles (crosses, misses, error flash, hint marks). Dark-mode tiles
-     are mid-tones, so these stay dark there too, a step deeper than in light. */
-  --mark: light-dark(#6f5f50, #2a2119);
-  --miss: light-dark(#b9574d, #a1301f);
+     are mid-tones, faded only a little when crossed out, so marks stay dark
+     there too, a step deeper than in light (crosses 4.2:1 or more). */
+  --mark: light-dark(#6f5f50, oklch(0.18 0.012 60));
+  --miss: light-dark(#b9574d, oklch(0.36 0.13 30));
   --danger: light-dark(#d14b3f, #a01f15);
   --gold-deep: light-dark(#b97a18, #6b4408);
   --gold: #e3a73a;
@@ -68,6 +73,15 @@
 }
 :root[data-theme='dark'] {
   color-scheme: dark;
+}
+/* Values light-dark() can't switch, for the dark scheme: the device's unless light is pinned, or pinned dark. */
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme='light']) {
+    --crossed-keep: 86%;
+  }
+}
+:root[data-theme='dark'] {
+  --crossed-keep: 86%;
 }
 
 *,
