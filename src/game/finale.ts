@@ -5,7 +5,7 @@ import { sound } from './audio'
  * The win sequence, shared by the board (the resolve), the completion card
  * (the award) and the top bar (crowns leaving for the card).
  *
- * 1. Crosses fade and regions merge into solid shapes.
+ * 1. Crosses fade, then regions merge into solid shapes (GameBoard).
  * 2. Region by region, in crown order from the top row, a sheen spreads from
  *    the crown with a bell note; a chord follows the last one.
  * 3. The card rises and the crowns still at stake fly from the top bar into it.
@@ -14,7 +14,8 @@ import { sound } from './audio'
  * are ms from the winning crown.
  */
 
-const REGIONS_AT_MS = 650
+/** Once the merge (GameBoard: 0.25 s delay, 0.8 s) has mostly settled. */
+const REGIONS_AT_MS = 900
 const REGION_STEP_MS = 110
 const CHORD_GAP_MS = 120
 const CARD_GAP_MS = 250

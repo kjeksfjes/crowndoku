@@ -61,6 +61,24 @@ const innerCorners = computed(() => {
   })
 })
 
+/**
+ * Ends of each cell's top edge that run into a neighbour's inward corner
+ * (1 left, 2 right): the region carries on up past that end, round the
+ * neighbour's curve.
+ */
+const topTrims = computed(() => {
+  const { size: n, regions } = puzzle.value
+  if (!regionAware.value) return regions.map(() => 0)
+  return regions.map((id, cell) => {
+    const r = Math.floor(cell / n)
+    const c = cell % n
+    const same = (rr: number, cc: number) => rr >= 0 && rr < n && cc >= 0 && cc < n && regions[rr * n + cc] === id
+    if (same(r - 1, c)) return 0
+    const runsOn = (dc: number) => same(r, c + dc) && same(r - 1, c + dc)
+    return (runsOn(-1) ? 1 : 0) | (runsOn(1) ? 2 : 0)
+  })
+})
+
 const hintView = computed(() => {
   const h = game.hint.value
   if (!h) return null
@@ -155,6 +173,7 @@ const cells = computed(() => {
       waveAt: finaleView.value?.crownAt.get(cell) ?? 0,
       edges: edges.value[cell],
       innerCorners: innerCorners.value[cell],
+      topTrims: topTrims.value[cell],
       sheenKey: finaleView.value ? FINALE_SHEEN : sheen.value?.cells.has(cell) ? sheen.value.token : 0,
       sheenDelay: finaleView.value?.sheenAt.get(cell) ?? 0,
       regionBox: regionBoxes.value[cell],
@@ -295,6 +314,7 @@ function onKeydown(e: KeyboardEvent) {
             :wave-at="item.waveAt"
             :edges="item.edges"
             :inner-corners="item.innerCorners"
+            :top-trims="item.topTrims"
             :sheen-key="item.sheenKey"
             :sheen-delay="item.sheenDelay"
             :region-box="item.regionBox"
@@ -358,7 +378,8 @@ function onKeydown(e: KeyboardEvent) {
   /* A solved region's concave corners (BoardCell): growing in with the merge,
      late (squared) so they only show once the tiles have nearly met, to end
      concentric with the facing corner across the gap. */
-  --fillet-r: calc((var(--cell-radius) + 2 * var(--border-gap)) * var(--merge) * var(--merge));
+  --fillet-r-exact: calc((var(--cell-radius) + 2 * var(--border-gap)) * var(--merge) * var(--merge));
+  --fillet-r: var(--fillet-r-exact);
   --fillet-overlap: calc(var(--merge) * 1px);
   width: var(--board-size);
   height: var(--board-size);
@@ -369,28 +390,33 @@ function onKeydown(e: KeyboardEvent) {
     inset 0 1px 0 var(--highlight),
     var(--shadow-md);
 }
-.board.spaced,
-.board.is-complete {
-  --border-gap: clamp(2.5px, calc(var(--cell) * 0.065), 4.5px);
+/* Whole pixels where supported, so the curve's ends snap like the straight
+   tile edges they meet instead of leaving a sub-pixel step. */
+@supports (width: round(1.5px, 1px)) {
+  .board {
+    --fillet-r: round(var(--fillet-r-exact), 1px);
+  }
 }
 .board.spaced {
+  --border-gap: clamp(2.5px, calc(var(--cell) * 0.065), 4.5px);
   --seam-gap: clamp(0.5px, calc(var(--cell) * 0.012), 1px);
   --seam-radius: clamp(2px, calc(var(--cell) * 0.06), 4px);
   --inner-radius: calc(var(--cell-radius) * 0.7);
 }
-/* Solved: each region merges into one solid shape. Tiles overlap by a pixel so
-   no seam of board shows through between them. */
+/* Solved: each region merges into one solid shape, keeping the gaps between
+   regions as they were. Tiles overlap by a pixel so no seam of board shows
+   through between them. */
 .board.is-complete {
   --seam-gap: -1px;
   --seam-radius: 0px;
   --inner-radius: 0px;
   --merge: 1;
+  /* Starts once the crosses have mostly faded; finale.ts times the sheens after it. */
   transition:
-    --seam-gap 0.45s var(--ease-out),
-    --border-gap 0.45s var(--ease-out),
-    --seam-radius 0.45s var(--ease-out),
-    --inner-radius 0.45s var(--ease-out),
-    --merge 0.45s var(--ease-out);
+    --seam-gap 0.8s var(--ease-in-out) 0.25s,
+    --seam-radius 0.8s var(--ease-in-out) 0.25s,
+    --inner-radius 0.8s var(--ease-in-out) 0.25s,
+    --merge 0.8s var(--ease-in-out) 0.25s;
 }
 .grid {
   position: relative;
@@ -429,9 +455,10 @@ function onKeydown(e: KeyboardEvent) {
     opacity 0.3s ease-in,
     scale 0.3s ease-in;
 }
-/* Crossed tiles regain their full colour as the marks clear. */
+/* Crossed tiles regain their full colour as the regions merge. */
 .board.is-complete :deep(.is-crossed .tile) {
-  background: var(--cell-color);
+  background-color: var(--cell-color);
+  transition: background-color 0.8s var(--ease-in-out) 0.25s;
 }
 /* Concave corners round off as the regions merge: the tile corner is cut back and the fillet fills in. */
 .board.is-complete :deep(.tile) {
@@ -448,6 +475,15 @@ function onKeydown(e: KeyboardEvent) {
 .board.is-complete :deep(.tile.top-edge) {
   box-shadow: inset 0 1px 0 var(--highlight);
 }
+/* A top edge that runs into a neighbour's curve: the highlight stops where the
+   curve starts, and the fillet carries it on round the bend. */
+.board.is-complete :deep(.tile.top-edge.trimmed) {
+  box-shadow: none;
+  background-image: linear-gradient(var(--highlight), var(--highlight));
+  background-repeat: no-repeat;
+  background-position: var(--trim-l) 0;
+  background-size: calc(100% - var(--trim-l) - var(--trim-r)) 1px;
+}
 .board.is-complete :deep(.crown-icon) {
   animation: crown-wave 0.7s var(--ease-spring) var(--wave-at) both;
 }
@@ -460,7 +496,8 @@ function onKeydown(e: KeyboardEvent) {
 }
 .board.finale-skip,
 .board.finale-skip :deep(.cross),
-.board.finale-skip :deep(.tile) {
+.board.finale-skip :deep(.tile),
+.board.finale-skip :deep(.is-crossed .tile) {
   transition: none;
 }
 @keyframes crown-wave {

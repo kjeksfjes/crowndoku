@@ -26,6 +26,8 @@ const props = defineProps<{
   edges: number
   /** Corners where the region turns inward: 1 top-left, 2 top-right, 4 bottom-right, 8 bottom-left. */
   innerCorners: number
+  /** Ends of a top edge that run into a neighbour's inward corner (1 left, 2 right): the highlight stops where the curve starts. */
+  topTrims: number
   /** Non-zero while a region sheen passes; changes per sheen. */
   sheenKey: number
   /** When the sheen starts (ms). */
@@ -52,7 +54,7 @@ function filletCut({ right, bottom }: { right: boolean; bottom: boolean }) {
   // inside the cell edge, which the tile overlaps by the seam gap), then the radius.
   const past = 'var(--seam-gap) - var(--border-gap) + var(--fillet-r)'
   const at = (far: boolean) => (far ? `calc(100% + ${past})` : `calc(-1 * (${past}))`)
-  return `radial-gradient(circle var(--fillet-r) at ${at(right)} ${at(bottom)}, transparent calc(var(--fillet-r) - 0.6px), #000 var(--fillet-r))`
+  return `radial-gradient(circle var(--fillet-r) at ${at(right)} ${at(bottom)}, transparent calc(var(--fillet-r) - 0.3px), #000 calc(var(--fillet-r) + 0.3px))`
 }
 
 /**
@@ -68,7 +70,11 @@ const tileStyle = computed(() => {
   // rounding of its own.
   const corner = (a: number, b: number, inner: number) =>
     e & a && e & b ? 'var(--cell-radius)' : props.innerCorners & inner ? 'var(--inner-radius)' : 'var(--seam-radius)'
+  // From the tile's edge to where the neighbour's curve meets the straight top edge.
+  const trim = (bit: number) => (props.topTrims & bit ? 'calc(var(--fillet-r) - var(--border-gap) - var(--seam-gap))' : '0px')
   return {
+    '--trim-l': trim(1),
+    '--trim-r': trim(2),
     inset: `${side(1)} ${side(2)} ${side(4)} ${side(8)}`,
     borderRadius: `${corner(1, 8, 1)} ${corner(1, 2, 2)} ${corner(4, 2, 4)} ${corner(4, 8, 8)}`,
     '--fillet-mask': fillets.value.length ? fillets.value.map(filletCut).join(', ') : undefined,
@@ -107,7 +113,7 @@ const sheenStyle = computed(() => {
     :class="[`focus-${focus}`, { 'has-crown': mark === 'crown', 'is-crossed': mark === 'cross' || mark === 'auto' || mark === 'miss' }]"
     :style="{ '--cell-color': color, '--wave-at': `${waveAt}ms` }"
   >
-    <span class="tile" :class="{ 'top-edge': edges & 1 }" :style="tileStyle" aria-hidden="true">
+    <span class="tile" :class="{ 'top-edge': edges & 1, trimmed: topTrims }" :style="tileStyle" aria-hidden="true">
       <span v-if="sheenKey" :key="sheenKey" class="sheen" :style="sheenStyle" />
     </span>
     <span v-for="f in fillets" :key="f.bit" class="fillet" :class="[f.right ? 'at-right' : 'at-left', f.bottom ? 'at-bottom' : 'at-top']" aria-hidden="true">
@@ -154,7 +160,7 @@ const sheenStyle = computed(() => {
 .tile {
   position: absolute;
   overflow: hidden;
-  background: var(--cell-color);
+  background-color: var(--cell-color);
   box-shadow:
     inset 0 1px 0 var(--highlight),
     inset 0 -1.5px 0 var(--tile-shade);
@@ -162,7 +168,7 @@ const sheenStyle = computed(() => {
 }
 /* Crossed-out tiles fade toward the tray, so the cells still open stand out at a glance. */
 .is-crossed .tile {
-  background: color-mix(in oklab, var(--cell-color) var(--crossed-keep), var(--board-bg));
+  background-color: color-mix(in oklab, var(--cell-color) var(--crossed-keep), var(--board-bg));
 }
 .cell:focus-visible {
   z-index: 2;
@@ -185,7 +191,8 @@ const sheenStyle = computed(() => {
   height: calc(var(--fillet-r) + var(--fillet-overlap));
   pointer-events: none;
   background: var(--cell-color);
-  mask-image: radial-gradient(circle var(--fillet-r) at var(--fx) var(--fy), transparent calc(var(--fillet-r) - 0.6px), #000 var(--fillet-r));
+  /* The soft edge is centred on the circle, so the curve meets the tiles' straight edges flush. */
+  mask-image: radial-gradient(circle var(--fillet-r) at var(--fx) var(--fy), transparent calc(var(--fillet-r) - 0.3px), #000 calc(var(--fillet-r) + 0.3px));
 }
 .fillet.at-right {
   left: calc(100% - var(--border-gap) - var(--fillet-overlap));
@@ -201,7 +208,7 @@ const sheenStyle = computed(() => {
   --fy: 0%;
   bottom: calc(100% - var(--border-gap) - var(--fillet-overlap));
   background:
-    radial-gradient(circle var(--fillet-r) at var(--fx) var(--fy), transparent calc(var(--fillet-r) - 0.6px), var(--highlight) var(--fillet-r), transparent calc(var(--fillet-r) + 1px)),
+    radial-gradient(circle var(--fillet-r) at var(--fx) var(--fy), transparent calc(var(--fillet-r) - 0.3px), var(--highlight) calc(var(--fillet-r) + 0.3px), transparent calc(var(--fillet-r) + 1.3px)),
     var(--cell-color);
 }
 /* The region's sheen, on the same box as the tile's (the cell plus bleed), with
