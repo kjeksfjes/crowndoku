@@ -272,10 +272,11 @@ class SoundEngine {
         this.tick(t, 620, 500, 0.06)
         return this.tick(t + 0.045, 420, 340, 0.06)
       case 'open':
-        // A soft breath in, like a sheet sliding up.
-        return this.noise(t, 0.22, 0.03, 350, { to: 1100, attack: 0.08 })
+        // A soft breath in, like a sheet sliding up. Pitched above the range
+        // phone speakers drop, and kept under the undo whoosh.
+        return this.noise(t, 0.22, 0.055, 450, { to: 1400, attack: 0.08 })
       case 'close':
-        return this.noise(t, 0.16, 0.025, 1100, { to: 350, attack: 0.01 })
+        return this.noise(t, 0.16, 0.045, 1400, { to: 450, attack: 0.01 })
       case 'confirm':
         // A tock with a quiet mallet note under it.
         this.tick(t, 520, 400, 0.06)
