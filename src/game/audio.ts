@@ -32,8 +32,10 @@ export type SoundName =
   | 'close'
   | 'confirm'
 
-/** Minimum gap between drag ticks, so fast swipes don't turn into a buzz. */
-const DRAG_TICK_MS = 55
+/** Drag ticks play at least this far apart (s), so each cell is heard on its own. */
+const DRAG_TICK_GAP = 0.035
+/** How far drag ticks may queue up behind the finger (s); past that a tick is skipped. */
+const DRAG_MAX_LAG = 0.15
 
 /**
  * How drag ticks are pitched (prototype, switchable in dev tools):
@@ -79,7 +81,8 @@ class SoundEngine {
   private room: GainNode | null = null
   /** A second of white noise, shared by every noisy sound. */
   private noiseBuffer: AudioBuffer | null = null
-  private lastDragTick = 0
+  /** When the next drag tick may play (AudioContext time). */
+  private nextDragAt = 0
   private lastPitchSt = 0
   private dragStep = 0
   /** The last tap tick as actually played (after variation). */
@@ -215,20 +218,22 @@ class SoundEngine {
     const t = this.ctx.currentTime + 0.005
     switch (name) {
       case 'cross':
-        this.lastTap = this.randomTick(t, TICKS.cross)
-        return
       case 'erase':
-        this.lastTap = this.randomTick(t, TICKS.erase)
+        // A tap can start a drag, so the drag's first tick queues after it.
+        this.lastTap = this.randomTick(t, TICKS[name])
+        this.nextDragAt = t + DRAG_TICK_GAP
         return
       case 'drag':
       case 'dragErase': {
-        const now = performance.now()
-        if (now - this.lastDragTick < DRAG_TICK_MS) return
-        this.lastDragTick = now
+        // A fast swipe crosses cells quicker than ticks can be told apart, so
+        // ticks queue up a short gap apart instead of piling onto each other.
+        const at = Math.max(t, this.nextDragAt)
+        if (at - t > DRAG_MAX_LAG) return
+        this.nextDragAt = at + DRAG_TICK_GAP
         if (this.dragStyle === 'scale') {
-          return name === 'drag' ? this.scaleTick(t, TICKS.cross, 1) : this.scaleTick(t, TICKS.erase, -1)
+          return name === 'drag' ? this.scaleTick(at, TICKS.cross, 1) : this.scaleTick(at, TICKS.erase, -1)
         }
-        this.randomTick(t, TICKS[name])
+        this.randomTick(at, TICKS[name])
         return
       }
       case 'crown':
