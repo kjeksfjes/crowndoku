@@ -10,7 +10,7 @@ import { labelFor } from './difficulty'
  * Bump whenever a change alters which puzzle a given (seed, size, difficulty)
  * produces. Saved games carry the version they were generated with.
  */
-export const GENERATOR_VERSION = 4
+export const GENERATOR_VERSION = 5
 
 export const MIN_SIZE = 4
 export const MAX_SIZE = 12
@@ -46,8 +46,8 @@ export class GenerationError extends Error {
 
 /** Default attempt budgets: harder labels are rarer, so they get more tries. */
 const DEFAULT_ATTEMPTS: Record<Difficulty, number> = {
-  intro: 40,
-  easy: 60,
+  intro: 100,
+  easy: 200,
   medium: 120,
   hard: 200,
   expert: 1000,

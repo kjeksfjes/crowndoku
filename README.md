@@ -105,9 +105,9 @@ The label (`difficulty.ts`) comes from the hardest technique needed and how ofte
 
 | Label | Requirement |
 | --- | --- |
-| intro | ≤ 6×6, singles and confinement, at most one neighborhood step |
-| easy | at most 2 (≤ 6×6) or 3 neighborhood steps, no group reasoning |
-| medium | at most 6 neighborhood steps and at most one hall set, of two units |
+| intro | ≤ 6×6, singles and at most two confinement steps |
+| easy | singles and confinement only: the basic patterns |
+| medium | one to six neighborhood steps and at most one hall set, of two units |
 | hard | more neighborhood steps, a hidden one, several hall sets, or a hall set of three |
 | expert | a hall set of four or more |
 | master | at least one forcing step |
