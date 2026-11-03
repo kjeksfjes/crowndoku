@@ -420,6 +420,8 @@ function onKeydown(e: KeyboardEvent) {
 }
 .grid {
   position: relative;
+  /* Keeps the fillets' z-index (BoardCell) inside the board. */
+  isolation: isolate;
   width: 100%;
   height: 100%;
   display: grid;

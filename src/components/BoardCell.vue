@@ -70,8 +70,10 @@ const tileStyle = computed(() => {
   // rounding of its own.
   const corner = (a: number, b: number, inner: number) =>
     e & a && e & b ? 'var(--cell-radius)' : props.innerCorners & inner ? 'var(--inner-radius)' : 'var(--seam-radius)'
-  // From the tile's edge to where the neighbour's curve meets the straight top edge.
-  const trim = (bit: number) => (props.topTrims & bit ? 'calc(var(--fillet-r) - var(--border-gap) - var(--seam-gap))' : '0px')
+  // From the tile's edge to where the neighbour's curve meets the straight top
+  // edge, less 2px tucked under the fillet (which paints above tiles), so pixel
+  // rounding can't open a gap between the two highlights.
+  const trim = (bit: number) => (props.topTrims & bit ? 'calc(var(--fillet-r) - var(--border-gap) - var(--seam-gap) - 2px)' : '0px')
   return {
     '--trim-l': trim(1),
     '--trim-r': trim(2),
@@ -178,13 +180,14 @@ const sheenStyle = computed(() => {
  * A concave corner's fillet: a square from the region's inner corner point
  * towards the diagonal cell, masked to leave out the circle centred at its far
  * corner. It reaches a pixel back over the tiles (--fillet-overlap) so no seam
- * shows where they meet. Top-facing ones carry on the region's top-edge
- * highlight round the curve.
+ * shows where they meet, and paints above them, whichever cell comes first.
+ * Top-facing ones carry on the region's top-edge highlight round the curve.
  */
 .fillet {
   --fx: 100%;
   --fy: 100%;
   position: absolute;
+  z-index: 1;
   display: none;
   overflow: hidden;
   width: calc(var(--fillet-r) + var(--fillet-overlap));
@@ -207,8 +210,11 @@ const sheenStyle = computed(() => {
 .fillet.at-top {
   --fy: 0%;
   bottom: calc(100% - var(--border-gap) - var(--fillet-overlap));
+  /* The highlight is what lies inside the circle moved down 1px: a pixel deep
+     where the curve meets the top edge, tapering to nothing where it turns
+     upright, like a tile's own top highlight round its corners. */
   background:
-    radial-gradient(circle var(--fillet-r) at var(--fx) var(--fy), transparent calc(var(--fillet-r) - 0.3px), var(--highlight) calc(var(--fillet-r) + 0.3px), transparent calc(var(--fillet-r) + 1.3px)),
+    radial-gradient(circle var(--fillet-r) at var(--fx) calc(var(--fy) + 1px), var(--highlight) calc(var(--fillet-r) - 0.3px), transparent calc(var(--fillet-r) + 0.3px)),
     var(--cell-color);
 }
 /* The region's sheen, on the same box as the tile's (the cell plus bleed), with
