@@ -84,4 +84,5 @@ export async function drag(page: Page, cells: number[]) {
 
 export const crossIn = (page: Page, index: number) => cell(page, index).locator('svg.cross:not(.is-auto)')
 export const autoCrossIn = (page: Page, index: number) => cell(page, index).locator('svg.cross.is-auto')
-export const crownIn = (page: Page, index: number) => cell(page, index).locator('.crown-icon')
+/** A placed crown, not a hint's faint preview of one. */
+export const crownIn = (page: Page, index: number) => cell(page, index).locator(':scope > .crown-icon')

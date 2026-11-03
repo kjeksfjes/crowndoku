@@ -3,6 +3,7 @@ import { autoCrossIn, cell, crossIn, crownIn, doubleTap, drag, levelPuzzle, open
 import { generatePuzzle } from '../src/engine/generator'
 import { endlessPuzzle } from '../src/game/endless'
 import { dailyPuzzle, dateKey } from '../src/game/daily'
+import { walkthroughStep } from '../src/game/walkthrough'
 
 const L1 = levelPuzzle(1)
 const row = (r: number) => Array.from({ length: L1.n }, (_, c) => r * L1.n + c)
@@ -169,6 +170,44 @@ test.describe('rules and progress', () => {
   })
 })
 
+test.describe('walkthrough', () => {
+  test('a first-time player is guided through level 1 by doing, and can skip', async ({ page }) => {
+    // A new player, but muted: starting audio in headless Chrome can stall the
+    // first touch past the double-tap window, which a real finger never hits.
+    await page.addInitScript((key) => {
+      if (sessionStorage.getItem('planted')) return
+      sessionStorage.setItem('planted', '1')
+      localStorage.setItem(key, JSON.stringify({ v: 1, settings: { sound: false } }))
+    }, STORAGE_KEY)
+    await page.goto('/')
+    await page.locator('.cell').first().waitFor()
+    const guide = page.getByTestId('guide')
+    await expect(guide).toContainText('Double-tap')
+    const first = walkthroughStep(L1.puzzle, [], [])
+    await doubleTap(page, first.place!)
+    await expect(crownIn(page, first.place!)).toHaveCount(1)
+    // Auto-cross is held off: the row waits for the player's drag.
+    const row = walkthroughStep(L1.puzzle, [first.place!], [])
+    await expect(guide).toContainText('row')
+    await drag(page, row.eliminate)
+    for (const c of row.eliminate) await expect(crossIn(page, c)).toHaveCount(1)
+    await expect(guide).toContainText('column')
+    await guide.getByRole('button', { name: 'Skip' }).click()
+    await expect(guide).toContainText('How to play')
+    await guide.getByRole('button', { name: 'OK' }).click()
+    await expect(guide).toHaveCount(0)
+    await page.reload()
+    await page.locator('.cell').first().waitFor()
+    await expect(guide).toHaveCount(0)
+    // Regretted: How to play brings it back on a fresh board.
+    await page.getByRole('button', { name: 'Settings' }).click()
+    await page.getByRole('button', { name: 'How to play' }).click()
+    await page.getByRole('button', { name: 'Play the guided first level' }).click()
+    await expect(guide).toContainText('Double-tap')
+    await expect(crownIn(page, first.place!)).toHaveCount(0)
+  })
+})
+
 test.describe('appearance', () => {
   test('follows the device until a theme is chosen, which then sticks', async ({ page }) => {
     await page.emulateMedia({ colorScheme: 'dark' })
@@ -266,7 +305,7 @@ test.describe('dev tools', () => {
     page.once('dialog', (d) => d.accept())
     await page.getByRole('button', { name: 'Settings' }).click()
     await page.getByRole('region', { name: 'Developer tools' }).getByRole('button', { name: 'Reset everything' }).click()
-    await expect(page.getByRole('dialog', { name: 'Welcome to Crowndoku' })).toBeVisible()
+    await expect(page.getByTestId('guide')).toBeVisible()
     await expect(page.getByTestId('level')).toHaveText('1')
   })
 

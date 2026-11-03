@@ -31,6 +31,8 @@ Playwright uses the system Google Chrome (`channel: 'chrome'`) and starts its ow
 | Arrow keys, Space/X, Enter/C, Backspace | Keyboard play on the board |
 | Ctrl/⌘+Z or U, H | Undo, hint |
 
+**First level.** A first-time player learns by doing: level 1 starts with a short walkthrough (`walkthrough.ts`) instead of a rules sheet. A card in the hint card's place asks for one move at a time, ringed on the board like a hint: place the first crown, cross out the rest of its row (a drag), its column and the cell touching it (a tap), then place the crown those crosses force. Level 1 is picked by hand (`levels.ts`), not generated, so every step has a move and generator changes can't break it. Each step is worked out from the board, so the walkthrough resumes after a reload and steps back with undo. Auto-cross is held off meanwhile, since crossing out is the lesson. *Skip* ends it and says where help lives; *How to play* in Settings has the rules and can run the walkthrough again, as a replay of level 1 once the player has moved on.
+
 Regions are told apart by color on an even grid. For players who find the colors hard to tell apart, **Settings → Accessibility → Region spacing** groups each region's tiles, with wider gaps at region borders, so regions read as shapes without relying on color.
 
 The theme follows the device's light or dark appearance; **Settings → Appearance → Theme** can pin Light or Dark instead. Dark mode is its own warm palette, not an inversion: a brown-black page, a sunk board tray, and region colors re-tuned in OKLCH (same hues, mid-tone lightness) so they stay distinct and the dark crosses on them keep their contrast.
@@ -61,7 +63,8 @@ src/
     gestures.ts      tap / double-tap / drag recognizer (DOM-free)
     persistence.ts   versioned localStorage save + validation
     audio.ts         Web Audio synthesis, haptics
-    levels.ts        generateLevel(level) with deterministic backup seeds
+    levels.ts        generateLevel(level): level 1 by hand, the rest generated
+    walkthrough.ts   the first level's guided steps, worked out from the board
     store.ts         Vue store: wires session to sound, timer, hints, saves
   worker/            generator Web Worker + promise client with prefetch cache
   components/        Vue UI (board, cells, bars, sheets, completion)

@@ -3,8 +3,8 @@ import SheetDialog from './SheetDialog.vue'
 import CrownIcon from './CrownIcon.vue'
 import { PALETTE, regionColor } from '../ui/palette'
 
-defineProps<{ open: boolean; firstTime: boolean }>()
-const emit = defineEmits<{ close: [] }>()
+defineProps<{ open: boolean }>()
+const emit = defineEmits<{ close: []; guided: [] }>()
 
 const color = (name: string) => regionColor(PALETTE.findIndex((p) => p.name === name))
 /** Demo tiles in region colours, so they match the board in either theme. */
@@ -34,7 +34,7 @@ const GESTURES: { kind: 'tap' | 'drag' | 'double'; color: string; marks: ('cross
 </script>
 
 <template>
-  <SheetDialog :open="open" :title="firstTime ? 'Welcome to Crowndoku' : 'How to play'" @close="emit('close')">
+  <SheetDialog :open="open" title="How to play" @close="emit('close')">
     <p class="lead">Fill the board with crowns. Three rules decide where they go:</p>
     <ul class="rules">
       <li v-for="rule in RULES" :key="rule.text">
@@ -67,8 +67,8 @@ const GESTURES: { kind: 'tap' | 'drag' | 'double'; color: string; marks: ('cross
       </li>
     </ul>
     <p class="keys">On a keyboard: arrows move, <kbd>Space</kbd> marks, <kbd>Enter</kbd> places a crown, <kbd>Ctrl</kbd>+<kbd>Z</kbd> undoes, <kbd>H</kbd> asks for a hint.</p>
-    <p v-if="firstTime" class="keys">You can open this again from Settings.</p>
-    <button type="button" class="btn btn-gold start" data-sound="none" @click="emit('close')">{{ firstTime ? "Let's play" : 'Back to the puzzle' }}</button>
+    <button type="button" class="btn btn-quiet start" data-sound="none" @click="emit('guided')">Play the guided first level</button>
+    <button type="button" class="btn btn-gold start" data-sound="none" @click="emit('close')">Back to the puzzle</button>
   </SheetDialog>
 </template>
 
@@ -200,6 +200,6 @@ kbd {
 }
 .start {
   width: 100%;
-  margin-top: 6px;
+  margin-top: 8px;
 }
 </style>

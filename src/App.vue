@@ -8,6 +8,7 @@ import HintCard from './components/HintCard.vue'
 import SettingsSheet from './components/SettingsSheet.vue'
 import CompletionCard from './components/CompletionCard.vue'
 import HowToPlay from './components/HowToPlay.vue'
+import GuideCard from './components/GuideCard.vue'
 import LevelList from './components/LevelList.vue'
 import { useGame } from './game/store'
 import { levelConfig } from './engine/progression'
@@ -49,16 +50,18 @@ const waiting = computed(() =>
     .filter(Boolean)
     .join('. '),
 )
-const howToOpen = ref(!settings.seenIntro)
-const firstTime = ref(!settings.seenIntro)
+const howToOpen = ref(false)
 
 const puzzleId = computed(() => (puzzle.value ? `v${puzzle.value.generatorVersion}-${puzzle.value.size}-${puzzle.value.seed.toString(36)}` : null))
 const solved = game.solvedCount
 
 function closeHowTo() {
   howToOpen.value = false
-  firstTime.value = false
-  actions.markIntroSeen()
+}
+
+function playGuided() {
+  howToOpen.value = false
+  actions.playGuided()
 }
 
 function openHowTo() {
@@ -120,6 +123,14 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKeydown))
     <footer class="app-bottom">
       <Transition name="swap" mode="out-in">
         <HintCard v-if="game.hint.value" :key="game.hint.value.message" :hint="game.hint.value" @apply="actions.applyHint()" @dismiss="actions.dismissHint()" />
+        <GuideCard
+          v-else-if="game.guide.value"
+          :key="game.guide.value.id"
+          :message="game.guide.value.message"
+          :action="game.guide.value.id === 'finish' ? 'go' : 'skip'"
+          @done="game.guide.value.id === 'finish' ? actions.finishWalkthrough() : actions.skipWalkthrough()"
+        />
+        <GuideCard v-else-if="game.notice.value" key="notice" :message="game.notice.value" action="ok" @done="actions.dismissNotice()" />
         <ControlBar
           v-else
           :can-undo="game.canUndo.value"
@@ -141,7 +152,7 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKeydown))
     @how-to="openHowTo"
   />
   <LevelList :open="levelsOpen" @close="levelsOpen = false" />
-  <HowToPlay :open="howToOpen" :first-time="firstTime" @close="closeHowTo" />
+  <HowToPlay :open="howToOpen" @close="closeHowTo" @guided="playGuided" />
   <CompletionCard
     v-if="status === 'complete' && game.lastCompletion.value"
     :record="game.lastCompletion.value"

@@ -81,7 +81,7 @@ const topTrims = computed(() => {
 
 const hintView = computed(() => {
   const h = game.hint.value
-  if (!h) return null
+  if (!h) return guideView.value
   const roles = new Map<number, HintRole>()
   const steps = new Map<number, number>()
   if (h.kind === 'deduction') {
@@ -97,6 +97,15 @@ const hintView = computed(() => {
   // Only the cells the reasoning is about get the highlight ring. Cells the
   // hint acts on stay undimmed and show their marker, but aren't ringed.
   return { roles, steps, focus: new Set(h.focus) }
+})
+
+/** The walkthrough's step, shown like a hint: its cells ringed, the move marked. Its last card marks nothing. */
+const guideView = computed(() => {
+  const g = game.guide.value
+  if (!g || !g.focus.length) return null
+  const roles = new Map<number, HintRole>(g.eliminate.map((c) => [c, 'eliminate']))
+  if (g.place !== undefined) roles.set(g.place, 'place')
+  return { roles, steps: new Map<number, number>(), focus: new Set(g.focus) }
 })
 
 /** Sheen key for the win sequence; placement sheens use the store's positive tokens. */

@@ -29,6 +29,7 @@ import { startFinale, stopFinale } from './finale'
 import { regionCells } from '../engine/rules'
 import { dailyPuzzle, dateKey } from './daily'
 import { ENDLESS_SIZES, ENDLESS_TIERS, endlessPuzzle, randomSeed, unlockLevel, unlockedTiers, type EndlessTier } from './endless'
+import { walkthroughStep } from './walkthrough'
 
 /**
  * App-wide game store: wraps a GameSession with Vue reactivity and adds the
@@ -195,8 +196,25 @@ watch(settings, () => {
   persist()
 }, { immediate: true })
 
+/** Level 1 replayed with the walkthrough, asked for from How to play. */
+const guidedReplay = ref(false)
+/**
+ * Level 1 played guided (walkthrough.ts): by a first-time player instead of
+ * reading How to play, or as a replay asked for later.
+ */
+const introActive = computed(
+  () =>
+    status.value === 'playing' &&
+    level.value === 1 &&
+    ((!settings.seenIntro && !awayFromProgression()) || (guidedReplay.value && replay.value === 1)),
+)
+/** A one-off line in the hint card's place, such as where help lives after skipping the walkthrough. */
+const notice = ref<string | null>(null)
+/** The walkthrough has the player cross out cells by hand, so it holds auto-cross off. */
+const autoCrossOn = computed(() => settings.autoEliminate && !introActive.value)
+
 watch(
-  () => settings.autoEliminate,
+  autoCrossOn,
   (on) => {
     if (session.value) session.value.autoEliminate = on
   },
@@ -261,6 +279,7 @@ function lockedFeedback(s: GameSession, cell: number) {
 function changed() {
   boardVersion++
   hint.value = null
+  notice.value = null
   persist()
 }
 
@@ -301,7 +320,7 @@ async function startLevel(n: number, restore: ActiveSave | null = null) {
     generation.value = result
     const restored = restore ? restoreSession(restore, puzzle) : null
     pendingRestore = null
-    const s = new GameSession(puzzle, { autoEliminate: settings.autoEliminate, state: restored ?? undefined, wrap: (x) => reactive(x) as typeof x })
+    const s = new GameSession(puzzle, { autoEliminate: autoCrossOn.value, state: restored ?? undefined, wrap: (x) => reactive(x) as typeof x })
     session.value = s
     level.value = n
     progress.level = n
@@ -334,7 +353,7 @@ async function startReplay(n: number) {
     const result = await loadLevel(n)
     if (token !== loadToken) return
     generation.value = result
-    session.value = new GameSession(result.puzzle, { autoEliminate: settings.autoEliminate, wrap: (x) => reactive(x) as typeof x })
+    session.value = new GameSession(result.puzzle, { autoEliminate: autoCrossOn.value, wrap: (x) => reactive(x) as typeof x })
     level.value = n
     boardVersion++
     elapsedBase = 0
@@ -359,7 +378,7 @@ async function startCustom(custom: CustomPuzzle) {
     const result = await loadCustom(custom)
     if (token !== loadToken) return
     generation.value = result
-    session.value = new GameSession(result.puzzle, { autoEliminate: settings.autoEliminate, wrap: (x) => reactive(x) as typeof x })
+    session.value = new GameSession(result.puzzle, { autoEliminate: autoCrossOn.value, wrap: (x) => reactive(x) as typeof x })
     boardVersion++
     elapsedBase = 0
     segmentStart = null
@@ -388,7 +407,7 @@ async function startDaily() {
     generation.value = result
     const { puzzle } = result
     const restored = resume ? restoreSession(resume, puzzle) : null
-    session.value = new GameSession(puzzle, { autoEliminate: settings.autoEliminate, state: restored ?? undefined, wrap: (x) => reactive(x) as typeof x })
+    session.value = new GameSession(puzzle, { autoEliminate: autoCrossOn.value, state: restored ?? undefined, wrap: (x) => reactive(x) as typeof x })
     boardVersion++
     elapsedBase = restored && resume ? resume.elapsedMs : 0
     segmentStart = null
@@ -418,7 +437,7 @@ async function startEndless(tier: EndlessTier) {
     generation.value = result
     const { puzzle } = result
     const restored = resume ? restoreSession(resume, puzzle) : null
-    session.value = new GameSession(puzzle, { autoEliminate: settings.autoEliminate, state: restored ?? undefined, wrap: (x) => reactive(x) as typeof x })
+    session.value = new GameSession(puzzle, { autoEliminate: autoCrossOn.value, state: restored ?? undefined, wrap: (x) => reactive(x) as typeof x })
     boardVersion++
     elapsedBase = restored && resume ? resume.elapsedMs : 0
     segmentStart = null
@@ -496,6 +515,7 @@ function complete(s: GameSession) {
   const opened = unlocked.value.find((t) => !unlockedBefore.includes(t))
   if (opened) lastUnlock.value = { tier: opened, first: unlockedBefore.length === 0 }
   if (replay.value === null) progress.level = level.value + 1
+  endWalkthrough()
   status.value = 'complete'
   hint.value = null
   persist()
@@ -672,6 +692,7 @@ export const actions = {
 
   /** Replay a reached level for a better rating; progression stays where it is. */
   replayLevel(n: number) {
+    guidedReplay.value = false
     if (n >= progress.level) return actions.nextLevel()
     void startReplay(n)
   },
@@ -701,8 +722,31 @@ export const actions = {
     changed()
   },
 
-  markIntroSeen() {
-    settings.seenIntro = true
+  /** The walkthrough's last card: off you go. */
+  finishWalkthrough() {
+    endWalkthrough()
+  },
+
+  /** Skipping the walkthrough says where it can be found again. */
+  skipWalkthrough() {
+    endWalkthrough()
+    notice.value = 'No problem. How to play in Settings has the rules, and can run this walkthrough again.'
+  },
+
+  dismissNotice() {
+    notice.value = null
+  },
+
+  /** How to play's guided first level: a fresh level 1 if that's where the player is, else a replay of it. */
+  playGuided() {
+    if (progress.level === 1) {
+      settings.seenIntro = false
+      sandboxStash = null
+      void startLevel(1)
+    } else {
+      guidedReplay.value = true
+      void startReplay(1)
+    }
   },
 
   /** Dev: forget today's daily, solved or started, so it waits fresh again. */
@@ -727,9 +771,22 @@ export const actions = {
 const puzzle = computed<Puzzle | null>(() => session.value?.puzzle ?? null)
 const autoCross = computed(() => {
   const s = session.value
-  if (!s || !settings.autoEliminate) return null
+  if (!s || !autoCrossOn.value) return null
   return s.autoCrossMask()
 })
+const guide = computed(() => {
+  const s = session.value
+  return s && introActive.value ? walkthroughStep(s.puzzle, s.crownCells(), s.crossCells()) : null
+})
+// The last card goes away with the player's next move.
+watch(guide, (now, before) => {
+  if (now?.id === 'finish' && before?.id === 'finish') endWalkthrough()
+})
+
+function endWalkthrough() {
+  settings.seenIntro = true
+  guidedReplay.value = false
+}
 const crownCount = computed(() => session.value?.state.marks.filter((m) => m === CROWN).length ?? 0)
 const canUndo = computed(() => status.value === 'playing' && (session.value?.state.history.length ?? 0) > 0)
 /** Crowns still at stake on the current board. */
@@ -789,6 +846,8 @@ export function useGame() {
     announcement,
     lastCompletion,
     autoCross,
+    guide,
+    notice,
     crownCount,
     canUndo,
     generation,
