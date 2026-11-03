@@ -32,6 +32,10 @@ export type SoundName =
   | 'close'
   | 'confirm'
 
+/** How long a sound may wait for the audio to start and still play (ms): about one press. */
+const WAITING_SOUND_MS = 600
+/** How long a new context counts as starting up (ms); see startingUntil. */
+const STARTUP_GRACE_MS = 1000
 /** Drag ticks play at least this far apart (s), so each cell is heard on its own. */
 const DRAG_TICK_GAP = 0.035
 /** How far drag ticks may queue up behind the finger (s); past that a tick is skipped. */
@@ -93,6 +97,18 @@ class SoundEngine {
   enabled = true
   private volume = 0.7
   private contextsCreated = 0
+  /**
+   * Until then a context just built may still be starting (iOS takes a moment
+   * after the gesture): sounds are scheduled on it and play once it runs, and
+   * it isn't rebuilt for not running yet.
+   */
+  private startingUntil = 0
+  /**
+   * A sound made while there was no running context to play it: a tap sounds
+   * on the press, but audio can only start on the lift. Played when the
+   * context is built, if that comes soon enough to still belong to the press.
+   */
+  private waiting: { name: SoundName; step: number; at: number } | null = null
   private lastRebuild = ''
 
   setVolume(v: number) {
@@ -117,7 +133,7 @@ class SoundEngine {
     if (!this.enabled) return
     if (!this.ctx) return this.build('first gesture')
     // 'interrupted' is a non-standard iOS state; treat anything but running alike.
-    if (this.ctx.state !== 'running') this.build(`was ${this.ctx.state}`)
+    if (this.ctx.state !== 'running' && !this.isStarting()) this.build(`was ${this.ctx.state}`)
   }
 
   private build(reason: string) {
@@ -134,6 +150,14 @@ class SoundEngine {
     this.contextsCreated++
     this.lastRebuild = reason
     if (this.ctx.state !== 'running') void this.ctx.resume()
+    this.startingUntil = performance.now() + STARTUP_GRACE_MS
+    const w = this.waiting
+    this.waiting = null
+    if (w && performance.now() - w.at <= WAITING_SOUND_MS) this.play(w.name, w.step)
+  }
+
+  private isStarting() {
+    return performance.now() < this.startingUntil
   }
 
   /** Snapshot for the dev panel. */
@@ -214,7 +238,11 @@ class SoundEngine {
    * `step` picks the note of 'rate': one per crown revealed on completion.
    */
   play(name: SoundName, step = 0) {
-    if (!this.enabled || !this.ctx || !this.master || this.ctx.state !== 'running') return
+    if (!this.enabled) return
+    if (!this.ctx || !this.master || (this.ctx.state !== 'running' && !this.isStarting())) {
+      this.waiting = { name, step, at: performance.now() }
+      return
+    }
     const t = this.ctx.currentTime + 0.005
     switch (name) {
       case 'cross':
