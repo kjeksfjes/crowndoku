@@ -251,6 +251,25 @@ test.describe('tips', () => {
     await expect(card).toHaveCount(0)
   })
 
+  test('a tip left open comes back; only its buttons count it as given', async ({ page }) => {
+    await page.addInitScript((key) => {
+      if (sessionStorage.getItem('planted')) return
+      sessionStorage.setItem('planted', '1')
+      const completed = [{ level: 1, timeMs: 60000, mistakes: 0, hints: 0 }]
+      localStorage.setItem(key, JSON.stringify({ v: 1, level: 2, completed, settings: { seenIntro: true, sound: false }, tips: { patterns: [], autoCross: true } }))
+    }, STORAGE_KEY)
+    await page.goto('/')
+    const card = page.getByTestId('guide')
+    await expect(card).toContainText('Tip:')
+    await page.reload()
+    await expect(card).toContainText('Tip:')
+    await card.getByRole('button', { name: "I'll find it" }).click()
+    await page.reload()
+    await page.locator('.cell').first().waitFor()
+    await page.waitForTimeout(1600)
+    await expect(card).toHaveCount(0)
+  })
+
   test('level 2 introduces both confinement directions in turn', async ({ page }) => {
     // Level 2 needs a region confined to a line, then a line confined to a region, right after.
     await page.addInitScript((key) => {

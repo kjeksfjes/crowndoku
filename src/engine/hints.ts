@@ -1,5 +1,5 @@
 import type { Puzzle } from './types'
-import { createContext, createState, nextDeduction, placeCrown, unitIndex, unitKind, wipeOutProbes, type Deduction, type LogicContext, type LogicState } from './logic'
+import { createContext, createState, deductionsOfEachKind, nextDeduction, placeCrown, unitIndex, unitKind, wipeOutProbes, type Deduction, type LogicContext, type LogicState } from './logic'
 import { solutionCells } from './rules'
 
 /**
@@ -139,6 +139,9 @@ function explainForcing(ctx: LogicContext, d: Deduction): string {
 function patternOf(ctx: LogicContext, state: LogicState, d: Deduction): Pattern {
   const fromRegion = unitKind(ctx, d.units[0]) === 'region'
   const open = (u: number) => ctx.unitCells[u].filter((c) => state.cand[c]).length
+  // A unit down to one open cell makes any step about it a consequence of
+  // that single crown (seen when other kinds are asked for before singles).
+  if (d.technique !== 'forcing' && d.units.some((u) => open(u) <= 1)) return 'single'
   switch (d.technique) {
     case 'single':
     case 'forcing':
@@ -181,6 +184,18 @@ export function findHint(puzzle: Puzzle, crowns: readonly number[], crosses: rea
 }
 
 export type DeductionHint = Extract<Hint, { kind: 'deduction' }>
+
+/**
+ * A hint for the easiest step of each kind on the board, in the solver's
+ * order; none while a cross covers a crown's cell. findHint gives the first;
+ * tips look through all of them, so a pattern is introduced where it first
+ * turns up even when an easier kind of step is also there.
+ */
+export function hintsOfEachKind(puzzle: Puzzle, crowns: readonly number[], crosses: readonly number[]): DeductionHint[] {
+  const board = readBoard(puzzle, crowns, crosses)
+  if ('mistake' in board) return []
+  return deductionsOfEachKind(board.ctx, board.state).map((d) => deductionHint(board.ctx, board.state, d))
+}
 
 /**
  * The solver's view of the player's board: correct crowns and the player's

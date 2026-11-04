@@ -1,5 +1,5 @@
 import { computed, reactive, ref, shallowRef, watch } from 'vue'
-import { findHint, type Hint } from '../engine/hints'
+import { findHint, hintsOfEachKind, type Hint, type Pattern } from '../engine/hints'
 import { GENERATOR_VERSION } from '../engine/generator'
 import { levelConfig } from '../engine/progression'
 import { DIFFICULTY_LABELS, type Puzzle, type Technique } from '../engine/types'
@@ -248,7 +248,7 @@ export interface Card {
   message: string
   actions: { label: string; primary?: boolean; run: () => void }[]
 }
-/** A one-off card, such as a tip; it stays until one of its buttons is pressed. */
+/** A one-off card, such as a tip; it stays until one of its buttons is pressed, and only that counts it as given. */
 const tip = shallowRef<Card | null>(null)
 /** Closing a tip lets the next one due follow, once the board has been still a moment. */
 const dismissTip = () => {
@@ -946,18 +946,21 @@ function showDueTip() {
 function patternTip(s: GameSession): Card | null {
   const unseen = TIP_PATTERNS.filter((p) => !tips.patterns.includes(p) && s.puzzle.rating.counts[PATTERN_TECHNIQUE[p]] > 0)
   if (!unseen.length) return null
-  const next = findHint(s.puzzle, s.crownCells(), s.crossCells())
-  if (next.kind !== 'deduction' || !unseen.includes(next.pattern)) return null
-  const pattern = next.pattern
-  tips.patterns = [...tips.patterns, pattern]
-  persist()
+  // Any step on the board will do, not only the one the solver would take
+  // first, so a pattern is introduced where it first turns up.
+  const pattern = hintsOfEachKind(s.puzzle, s.crownCells(), s.crossCells()).find((h) => unseen.includes(h.pattern))?.pattern
+  if (!pattern) return null
+  const seen = () => {
+    tips.patterns = [...tips.patterns, pattern]
+    persist()
+  }
   return {
     id: pattern,
     message: PATTERN_TIPS[pattern]!,
     actions: [
-      { label: "I'll find it", run: dismissTip },
+      { label: "I'll find it", run: () => (seen(), dismissTip()) },
       // Being shown a pattern for the first time costs no crown. The board may have moved on since.
-      { label: 'Show me', primary: true, run: () => showFreeHint() },
+      { label: 'Show me', primary: true, run: () => (seen(), showFreeHint(pattern)) },
     ],
   }
 }
@@ -965,25 +968,29 @@ function patternTip(s: GameSession): Card | null {
 /** Auto-cross suggested on the board after one where the player crossed out plenty by hand. */
 function autoCrossTip(s: GameSession): Card | null {
   if (!autoCrossDueOn || autoCrossDueOn === s || settings.autoEliminate || tips.autoCross) return null
-  autoCrossDueOn = null
-  tips.autoCross = true
-  persist()
+  const answered = () => {
+    autoCrossDueOn = null
+    tips.autoCross = true
+    persist()
+  }
   return {
     id: 'autoCross',
     message: 'Tip: Auto-cross can cross out everything a crown rules out for you. You can switch it in Settings any time.',
     actions: [
-      { label: 'No thanks', run: dismissTip },
-      { label: 'Turn it on', primary: true, run: () => ((settings.autoEliminate = true), dismissTip()) },
+      { label: 'No thanks', run: () => (answered(), dismissTip()) },
+      { label: 'Turn it on', primary: true, run: () => ((settings.autoEliminate = true), answered(), dismissTip()) },
     ],
   }
 }
 
-/** The current step as a full hint, without counting it. */
-function showFreeHint() {
+/** A step using `pattern` as a full hint, without counting it; the next step if the board has moved on. */
+function showFreeHint(pattern: Pattern) {
   const s = playable()
   tip.value = null
   if (!s) return
-  const h = findHint(s.puzzle, s.crownCells(), s.crossCells())
+  const crowns = s.crownCells()
+  const crosses = s.crossCells()
+  const h = hintsOfEachKind(s.puzzle, crowns, crosses).find((x) => x.pattern === pattern) ?? findHint(s.puzzle, crowns, crosses)
   hint.value = h
   hintStage.value = 'full'
   play('hint')

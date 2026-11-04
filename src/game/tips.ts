@@ -23,7 +23,11 @@ export const PATTERN_TIPS: Partial<Record<Pattern, string>> = {
 
 export const TIP_PATTERNS = Object.keys(PATTERN_TIPS) as Pattern[]
 
-/** The technique each pattern belongs to, so a puzzle without it is skipped cheaply. */
+/**
+ * The technique each pattern belongs to. A tip shows only on a puzzle whose
+ * solution needs that technique: some kinds of step can be spotted on almost
+ * any board, even easy ones that never need them.
+ */
 export const PATTERN_TECHNIQUE: Record<Pattern, Technique> = {
   single: 'single',
   regionInLine: 'confinement',

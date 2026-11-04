@@ -381,6 +381,18 @@ function findForcing(ctx: LogicContext, state: LogicState): Deduction | null {
 
 const FINDERS: Finder[] = [...BASIC_FINDERS, findForcing]
 
+/**
+ * The easiest deduction each finder sees, in the solver's order, with forcing
+ * only once nothing else is left (it's slow). The solver takes the first; tips
+ * look further, to introduce a pattern wherever it first turns up.
+ */
+export function deductionsOfEachKind(ctx: LogicContext, state: LogicState): Deduction[] {
+  const found = BASIC_FINDERS.map((f) => f(ctx, state)).filter((d): d is Deduction => d !== null)
+  if (found.length) return found
+  const forcing = findForcing(ctx, state)
+  return forcing ? [forcing] : []
+}
+
 /** The easiest deduction available, or null if the solver is stuck. */
 export function nextDeduction(ctx: LogicContext, state: LogicState): Deduction | null {
   for (const f of FINDERS) {
