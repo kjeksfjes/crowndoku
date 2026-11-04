@@ -25,6 +25,11 @@ describe('walkthrough', () => {
     expect(seen).toEqual(['crown', 'row', 'column', 'touch', 'next', 'finish'])
   })
 
+  it('welcomes an untouched board until the player starts', () => {
+    expect(walkthroughStep(puzzle, [], [], false).id).toBe('welcome')
+    expect(walkthroughStep(puzzle, [], [], true).id).toBe('crown')
+  })
+
   it('steps back when a move is undone', () => {
     const first = walkthroughStep(puzzle, [], [])
     const row = walkthroughStep(puzzle, [first.place!], [])

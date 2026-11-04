@@ -228,6 +228,8 @@ watch(settings, () => {
 
 /** Level 1 replayed with the walkthrough, asked for from How to play. */
 const guidedReplay = ref(false)
+/** The walkthrough's welcome card has been passed (this page load; an untouched board shows it again). */
+const guideStarted = ref(false)
 /**
  * Level 1 played guided (walkthrough.ts): by a first-time player instead of
  * reading How to play, or as a replay asked for later.
@@ -244,7 +246,7 @@ export interface Card {
   message: string
   actions: { label: string; primary?: boolean; run: () => void }[]
 }
-/** A one-off card, such as a tip; it goes away with the next move. */
+/** A one-off card, such as a tip; it stays until one of its buttons is pressed. */
 const tip = shallowRef<Card | null>(null)
 const dismissTip = () => (tip.value = null)
 /** The walkthrough has the player cross out cells by hand, so it holds auto-cross off. */
@@ -315,6 +317,7 @@ function startShimmer(s: GameSession, crown: number) {
 function resetLevelFeedback() {
   shimmer.value = null
   pulse.value = null
+  tip.value = null
   stopFinale()
 }
 
@@ -361,7 +364,6 @@ function lockedFeedback(s: GameSession, cell: number) {
 function changed(finished?: { except: number | null }) {
   boardVersion++
   hint.value = null
-  tip.value = null
   const s = session.value
   if (s && finished) pulseResolved(s, finished.except)
   else if (s) resolved = resolvedUnits(s)
@@ -841,6 +843,8 @@ export const actions = {
 
   /** How to play's guided first level: a fresh level 1 if that's where the player is, else a replay of it. */
   playGuided() {
+    // Asked for from a button, so the welcome card would only be in the way.
+    guideStarted.value = true
     if (progress.level === 1) {
       settings.seenIntro = false
       sandboxStash = null
@@ -878,7 +882,7 @@ const autoCross = computed(() => {
 })
 const guide = computed(() => {
   const s = session.value
-  return s && introActive.value ? walkthroughStep(s.puzzle, s.crownCells(), s.crossCells()) : null
+  return s && introActive.value ? walkthroughStep(s.puzzle, s.crownCells(), s.crossCells(), guideStarted.value) : null
 })
 // The last card goes away with the player's next move.
 watch(guide, (now, before) => {
@@ -893,12 +897,12 @@ function endWalkthrough() {
 const guideCard = computed<Card | null>(() => {
   const g = guide.value
   if (!g) return null
-  const finish = g.id === 'finish'
-  return {
-    id: g.id,
-    message: g.message,
-    actions: [finish ? { label: "Let's go", primary: true, run: () => actions.finishWalkthrough() } : { label: 'Skip', run: () => actions.skipWalkthrough() }],
+  const skip = { label: 'Skip', run: () => actions.skipWalkthrough() }
+  const buttons: Record<string, Card['actions']> = {
+    welcome: [skip, { label: "Let's start", primary: true, run: () => (guideStarted.value = true) }],
+    finish: [{ label: "Let's go", primary: true, run: () => actions.finishWalkthrough() }],
   }
+  return { id: g.id, message: g.message, actions: buttons[g.id] ?? [skip] }
 })
 
 // ---- one-time tips ----
@@ -915,14 +919,14 @@ const HAND_CROSSES_FOR_TIP = 10
 /** How long the board must sit still before a tip shows, so a card never lands mid-move. */
 const TIP_DELAY_MS = 1200
 let tipTimer: ReturnType<typeof setTimeout> | undefined
-/** The player has crossed out plenty by hand; suggest auto-cross at the start of their next puzzle. */
-let autoCrossTipDue = false
+/** The board on which the player crossed out plenty by hand; auto-cross is suggested on their next one. */
+let autoCrossDueOn: GameSession | null = null
 
 function noteHandCrossing() {
   const s = session.value
   if (!s || settings.autoEliminate || tips.autoCross || introActive.value) return
   const ruledOut = s.attackedMask()
-  if (s.crossCells().filter((c) => ruledOut[c]).length >= HAND_CROSSES_FOR_TIP) autoCrossTipDue = true
+  if (!autoCrossDueOn && s.crossCells().filter((c) => ruledOut[c]).length >= HAND_CROSSES_FOR_TIP) autoCrossDueOn = s
 }
 
 function scheduleTips() {
@@ -933,8 +937,8 @@ function scheduleTips() {
 function showDueTip() {
   const s = playable()
   if (!s || hint.value || guide.value || tip.value) return
-  if (autoCrossTipDue && !settings.autoEliminate && s.state.history.length === 0 && s.crownCount() === 0) {
-    autoCrossTipDue = false
+  if (autoCrossDueOn && autoCrossDueOn !== s && !settings.autoEliminate && !tips.autoCross) {
+    autoCrossDueOn = null
     tips.autoCross = true
     persist()
     tip.value = {
@@ -949,9 +953,9 @@ function showDueTip() {
   }
   const unseen = INTRO_TECHNIQUES.map(([t]) => t).filter((t) => !tips.techniques.includes(t) && s.puzzle.rating.counts[t] > 0)
   if (!unseen.length) return
-  const h = findHint(s.puzzle, s.crownCells(), s.crossCells())
-  if (h.kind !== 'deduction' || !unseen.includes(h.deduction.technique)) return
-  const technique = h.deduction.technique
+  const next = findHint(s.puzzle, s.crownCells(), s.crossCells())
+  if (next.kind !== 'deduction' || !unseen.includes(next.deduction.technique)) return
+  const technique = next.deduction.technique
   tips.techniques = [...tips.techniques, technique]
   persist()
   tip.value = {
@@ -959,14 +963,18 @@ function showDueTip() {
     message: TECHNIQUE_INTROS[technique]!,
     actions: [
       { label: "I'll find it", run: dismissTip },
-      // Being shown a technique for the first time costs no crown.
-      { label: 'Show me', primary: true, run: () => showFreeHint(h) },
+      // Being shown a technique for the first time costs no crown. The board may have moved on since.
+      { label: 'Show me', primary: true, run: () => showFreeHint() },
     ],
   }
 }
 
-function showFreeHint(h: Hint) {
+/** The current step as a full hint, without counting it. */
+function showFreeHint() {
+  const s = playable()
   tip.value = null
+  if (!s) return
+  const h = findHint(s.puzzle, s.crownCells(), s.crossCells())
   hint.value = h
   hintStage.value = 'full'
   play('hint')
@@ -1085,11 +1093,11 @@ window.addEventListener('pagehide', () => {
   actions.dragEnd()
   persist()
 })
-// Audio may only start from an activation-triggering gesture. For touch that
-// is the lift (pointerup/touchend), never the press; a mouse press counts.
-for (const type of ['pointerup', 'touchend', 'keydown']) {
+// Audio may only start from an activation-triggering gesture: a key, a mouse
+// press or a touch's lift. A touch press is tried too, since some iOS versions
+// allow it and the first tap then sounds at once; if not, the lift starts it.
+for (const type of ['pointerdown', 'pointerup', 'touchend', 'keydown']) {
   window.addEventListener(type, () => sound.unlock(), { capture: true, passive: true })
 }
-window.addEventListener('pointerdown', (e) => e.pointerType === 'mouse' && sound.unlock(), { capture: true, passive: true })
 
 void startLevel(saved.level, pendingRestore)

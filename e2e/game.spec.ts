@@ -197,6 +197,8 @@ test.describe('walkthrough', () => {
     await page.goto('/')
     await page.locator('.cell').first().waitFor()
     const guide = page.getByTestId('guide')
+    await expect(guide).toContainText('Welcome')
+    await guide.getByRole('button', { name: "Let's start" }).click()
     await expect(guide).toContainText('Double-tap')
     const first = walkthroughStep(L1.puzzle, [], [])
     await doubleTap(page, first.place!)
@@ -234,6 +236,9 @@ test.describe('tips', () => {
     }, STORAGE_KEY)
     await page.goto('/')
     const card = page.getByTestId('guide')
+    await expect(card).toContainText('New trick')
+    // Playing on doesn't dismiss it; only its buttons do.
+    await tap(page, levelPuzzle(2).wrongCell)
     await expect(card).toContainText('New trick')
     await card.getByRole('button', { name: 'Show me' }).click()
     await expect(page.getByTestId('hint').getByRole('button', { name: /Cross out/ })).toBeVisible()

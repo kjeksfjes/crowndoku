@@ -6,6 +6,10 @@ import type { Puzzle } from '../engine/types'
  * The first-level walkthrough: a few guided moves that teach the rules and
  * the gestures on the player's own board, then hand over.
  *
+ * It opens with a welcome card on the untouched board. Its button is the
+ * player's first touch, which lets audio start before the first move (a
+ * touch's press can't start it; the lift can).
+ *
  * Each step is worked out from the board alone, so the walkthrough resumes
  * after a reload and steps back with undo. It starts from the puzzle's first
  * logical move: on an empty board that is always a region of one cell. After
@@ -14,7 +18,7 @@ import type { Puzzle } from '../engine/types'
  * picked so each of these steps has something to do (levels.ts).
  */
 
-export type GuideStepId = 'crown' | 'row' | 'column' | 'touch' | 'next' | 'finish'
+export type GuideStepId = 'welcome' | 'crown' | 'row' | 'column' | 'touch' | 'next' | 'finish'
 
 export interface GuideStep {
   id: GuideStepId
@@ -37,11 +41,20 @@ const FINISH: GuideStep = {
   eliminate: [],
 }
 
+const WELCOME: GuideStep = {
+  id: 'welcome',
+  message: "Welcome to Crowndoku! Every row, column and color region needs exactly one crown. Let's learn by playing this first board.",
+  focus: [],
+  eliminate: [],
+}
+
 /**
  * The step a first-time player is on, from their crowns and their own
- * crosses (misses included). Once the guided moves are done it is 'finish'.
+ * crosses (misses included), and whether they've started from the welcome
+ * card. Once the guided moves are done it is 'finish'.
  */
-export function walkthroughStep(puzzle: Puzzle, crowns: readonly number[], crosses: readonly number[]): GuideStep {
+export function walkthroughStep(puzzle: Puzzle, crowns: readonly number[], crosses: readonly number[], started = true): GuideStep {
+  if (!started && !crowns.length && !crosses.length) return WELCOME
   const n = puzzle.size
   const crownSet = new Set(crowns)
   const crossSet = new Set(crosses)

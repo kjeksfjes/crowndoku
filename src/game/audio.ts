@@ -110,6 +110,14 @@ class SoundEngine {
    * context is built, if that comes soon enough to still belong to the press.
    */
   private waiting: { name: SoundName; step: number; at: number } | null = null
+  /**
+   * When the context was built (performance.now) and its clock then. A context
+   * that is starting has a clock that stands still, so sounds made meanwhile are
+   * placed by the real time since the build: they keep their spacing instead of
+   * all playing at once when it starts.
+   */
+  private builtAt = 0
+  private builtClock = 0
   private lastRebuild = ''
 
   setVolume(v: number) {
@@ -123,18 +131,21 @@ class SoundEngine {
   }
 
   /**
-   * Call from an activation-triggering gesture (pointerup, touchend, click,
-   * keydown – not a touch pointerdown, which browsers don't count).
+   * Call on every press and lift. Only some gestures may start audio (a key, a
+   * mouse press, a touch's lift; a touch press only on some iOS versions), so a
+   * context built on a touch press may wait for the lift, which resumes it.
    *
-   * A context that isn't running at that moment is replaced rather than
-   * resumed: a context created inside a gesture starts running, while
-   * resume() on an interrupted iOS context doesn't reliably take.
+   * A context that is neither running nor just built is replaced rather than
+   * resumed: a context created inside a gesture starts running, while resume()
+   * on an interrupted iOS context doesn't reliably take.
    */
   unlock() {
     if (!this.enabled) return
     if (!this.ctx) return this.build('first gesture')
     // 'interrupted' is a non-standard iOS state; treat anything but running alike.
-    if (this.ctx.state !== 'running' && !this.isStarting()) this.build(`was ${this.ctx.state}`)
+    if (this.ctx.state === 'running') return
+    if (this.isStarting()) void this.ctx.resume().catch(() => {})
+    else this.build(`was ${this.ctx.state}`)
   }
 
   private build(reason: string) {
@@ -150,7 +161,9 @@ class SoundEngine {
     this.noiseBuffer = this.buildNoise(this.ctx)
     this.contextsCreated++
     this.lastRebuild = reason
-    if (this.ctx.state !== 'running') void this.ctx.resume()
+    this.builtAt = performance.now()
+    this.builtClock = this.ctx.currentTime
+    if (this.ctx.state !== 'running') void this.ctx.resume().catch(() => {})
     this.startingUntil = performance.now() + STARTUP_GRACE_MS
     const w = this.waiting
     this.waiting = null
@@ -244,7 +257,8 @@ class SoundEngine {
       this.waiting = { name, step, at: performance.now() }
       return
     }
-    const t = this.ctx.currentTime + 0.005
+    const clock = this.ctx.state === 'running' ? this.ctx.currentTime : this.builtClock + (performance.now() - this.builtAt) / 1000
+    const t = clock + 0.005
     switch (name) {
       case 'cross':
       case 'erase':

@@ -249,6 +249,12 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKeydown))
   transform: scale(0.97);
   opacity: 0;
 }
+/* A solved board was under the completion card: it goes with the card, at once,
+   rather than fading out after it. */
+.board-leave-active.is-complete {
+  transition: none;
+  opacity: 0;
+}
 .swap-enter-active,
 .swap-leave-active {
   transition:
