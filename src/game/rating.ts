@@ -7,7 +7,7 @@ export type Rating = 1 | 2 | 3
 
 export const MAX_RATING = 3
 /** Most slips that still earn two crowns. */
-const TWO_CROWN_SLIPS = 2
+export const TWO_CROWN_SLIPS = 2
 
 export function ratingFor(mistakes: number, hints: number): Rating {
   const slips = mistakes + hints

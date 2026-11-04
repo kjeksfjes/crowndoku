@@ -23,6 +23,37 @@ export const PATTERN_TIPS: Partial<Record<Pattern, string>> = {
 
 export const TIP_PATTERNS = Object.keys(PATTERN_TIPS) as Pattern[]
 
+/** Short names for the test mode's tip overview. */
+export const PATTERN_NAMES: Partial<Record<Pattern, string>> = {
+  regionInLine: 'Region in one line',
+  lineInRegion: 'Line in one region',
+  touchPair: 'Two cells left, touching both',
+  touchMany: 'Touching three or more',
+  reach: 'Lining up with every cell',
+  hallRegions: 'Two regions in two lines',
+  hallLines: 'Two lines in two regions',
+  forcing: 'Imagine a crown',
+}
+
+/**
+ * The first progression level where each tip can show: a level whose solution
+ * needs the pattern's technique, with the pattern usable somewhere along the
+ * solver's path (a player who takes another route may meet it later, or
+ * solve past it before the tip gets the chance). Working this out means
+ * generating every level up to 152, too slow for the app, so it's kept here
+ * and tips.test.ts checks it against the engine.
+ */
+export const PATTERN_FIRST_LEVEL: Partial<Record<Pattern, number>> = {
+  regionInLine: 2,
+  lineInRegion: 2,
+  touchPair: 27,
+  touchMany: 30,
+  hallRegions: 30,
+  reach: 30,
+  hallLines: 39,
+  forcing: 152,
+}
+
 /**
  * The technique each pattern belongs to. A tip shows only on a puzzle whose
  * solution needs that technique: some kinds of step can be spotted on almost

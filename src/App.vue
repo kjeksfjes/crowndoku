@@ -10,6 +10,8 @@ import CompletionCard from './components/CompletionCard.vue'
 import HowToPlay from './components/HowToPlay.vue'
 import GuideCard from './components/GuideCard.vue'
 import LevelList from './components/LevelList.vue'
+import TestBar from './components/TestBar.vue'
+import { testMode } from './game/testMode'
 import { useGame } from './game/store'
 import { levelConfig } from './engine/progression'
 import { finale } from './game/finale'
@@ -91,7 +93,7 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKeydown))
 
 <template>
   <IconSprite />
-  <div class="app" :class="`status-${status}`">
+  <div class="app" :class="[`status-${status}`, { testing: testMode }]">
     <TopBar
       class="app-top"
       :eyebrow="EYEBROWS[mode]"
@@ -104,6 +106,7 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKeydown))
       :departed="status === 'complete' ? finale.departed : 0"
       @levels="levelsOpen = true"
     />
+    <TestBar v-if="testMode" />
 
     <main class="stage">
       <Transition name="board" mode="out-in">
@@ -185,6 +188,11 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKeydown))
   padding: calc(14px + env(safe-area-inset-top)) max(16px, env(safe-area-inset-right)) calc(14px + env(safe-area-inset-bottom))
     max(16px, env(safe-area-inset-left));
   gap: 12px;
+}
+/* Test mode's bar takes a row of its own above the board. */
+.app.testing {
+  --chrome: 290px;
+  grid-template-rows: auto auto 1fr auto;
 }
 .app-top {
   padding-top: 6px;

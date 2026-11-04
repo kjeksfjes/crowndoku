@@ -1,9 +1,9 @@
-import { computed, reactive, ref, shallowRef, watch } from 'vue'
+import { computed, reactive, readonly, ref, shallowRef, watch } from 'vue'
 import { findHint, hintsOfEachKind, type Hint, type Pattern } from '../engine/hints'
 import { GENERATOR_VERSION } from '../engine/generator'
 import { levelConfig } from '../engine/progression'
 import { DIFFICULTY_LABELS, type Puzzle, type Technique } from '../engine/types'
-import { GameSession, CROSS, CROWN, MISS } from './session'
+import { GameSession, CROSS, CROWN, EMPTY, MISS } from './session'
 import {
   encodeHistory,
   encodeMarks,
@@ -25,6 +25,8 @@ import { loadCustom, loadLevel, prefetchCustom, prefetchLevel } from '../worker/
 import type { GenerateResult } from '../engine/generator'
 import type { CustomPuzzle } from './levels'
 import { ratingFor } from './rating'
+import { appBuild, SLIPS_FOR_CROWNS } from './testMode'
+import { formatTime } from '../ui/format'
 import { startFinale, stopFinale } from './finale'
 import { regionCells } from '../engine/rules'
 import { dailyPuzzle, dateKey } from './daily'
@@ -813,9 +815,94 @@ export const actions = {
   },
 
   /** Dev: move the progression to any level. */
+  /**
+   * Dev and test mode: move the progression to level n. Endless tiers whose
+   * first level lies behind it open, as if those levels had been solved.
+   */
   jumpToLevel(n: number) {
+    const passed = ENDLESS_TIERS.filter((t) => unlockLevel(t) < n)
+    endlessProgress.unlocked = ENDLESS_TIERS.filter((t) => passed.includes(t) || endlessProgress.unlocked.includes(t))
     sandboxStash = null
-    void startLevel(n)
+    return startLevel(n)
+  },
+
+  /**
+   * Test mode: open level n played along the solver's path up to the first
+   * board where `pattern` can be used, so that pattern's tip shows after the
+   * usual pause.
+   */
+  async jumpToTipStep(n: number, pattern: Pattern) {
+    await actions.jumpToLevel(n)
+    const s = playable()
+    if (!s || level.value !== n) return
+    while (!s.state.complete) {
+      const crowns = s.crownCells()
+      const crosses = s.crossCells()
+      if (hintsOfEachKind(s.puzzle, crowns, crosses).some((h) => h.pattern === pattern)) break
+      const h = findHint(s.puzzle, crowns, crosses)
+      if (h.kind !== 'deduction') break
+      s.applyHint(h)
+    }
+    changed()
+  },
+
+  /** Test mode: start the board over from empty, with no mistakes, hints or time. */
+  restartLevel() {
+    const s = playable()
+    if (!s) return
+    errorFlash.clear()
+    resetLevelFeedback()
+    hint.value = null
+    session.value = new GameSession(s.puzzle, { autoEliminate: autoCrossOn.value, wrap: (x) => reactive(x) as typeof x })
+    boardVersion++
+    elapsedBase = 0
+    segmentStart = null
+    resumeClock()
+    play('undo')
+    announce('Level restarted.')
+    changed()
+  },
+
+  /** Test mode: solve the board at once, after the mistakes that leave it `crowns` crowns. */
+  testSolve(crowns: 1 | 2 | 3) {
+    const s = playable()
+    if (!s) return
+    const solution = s.puzzle.solution.map((col, row) => row * s.size + col)
+    let slips = SLIPS_FOR_CROWNS[crowns] - s.state.mistakes - s.state.hintsUsed
+    for (let c = 0; c < s.size * s.size && slips > 0; c++) if (!solution.includes(c) && s.toggleCrown(c) === 'miss') slips--
+    for (const c of solution) s.toggleCrown(c)
+    changed()
+    if (s.state.complete) complete(s)
+  },
+
+  /** Test mode: tips, the walkthrough, the auto-cross suggestion and Endless's new-marker come again. */
+  resetOneTimeThings() {
+    actions.resetTips()
+    settings.seenIntro = false
+    guideStarted.value = false
+    endlessProgress.seen = []
+    persist()
+    announce('Tips and the walkthrough will show again.')
+  },
+
+  /**
+   * Test mode: a tip shows again when next due; every tip, the auto-cross
+   * suggestion included, when no pattern is given.
+   */
+  resetTips(pattern?: Pattern | 'autoCross') {
+    if (pattern === undefined || pattern === 'autoCross') {
+      tips.autoCross = false
+      autoCrossDueOn = null
+    }
+    if (pattern !== 'autoCross') tips.patterns = pattern ? tips.patterns.filter((p) => p !== pattern) : []
+    if (tip.value && (pattern === undefined || tip.value.id === pattern)) tip.value = null
+    persist()
+    scheduleTips()
+  },
+
+  /** Test mode: what a bug report needs, as plain text. */
+  bugReport(): string {
+    return bugReport()
   },
 
   resetLevel() {
@@ -879,6 +966,49 @@ export const actions = {
   },
 }
 
+// ---- bug report (test mode) ----
+/** Marks in a report's board grid, after each cell's region letter. */
+const REPORT_MARKS: Record<number, string> = { [EMPTY]: '·', [CROSS]: 'x', [CROWN]: 'C', [MISS]: '!' }
+
+function bugReport(): string {
+  const s = session.value
+  const p = s?.puzzle
+  const where = sandbox.value
+    ? 'custom puzzle'
+    : daily.value
+      ? `daily ${daily.value}`
+      : endless.value
+        ? `endless ${endless.value}`
+        : replay.value !== null
+          ? `replay of level ${replay.value}`
+          : `level ${level.value}`
+  const lines = [
+    `Crowndoku ${appBuild()}`,
+    `Reported ${new Date().toLocaleString('nb-NO', { day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit', timeZoneName: 'short' })}`,
+    `Board: ${where}, ${status.value}${s ? ` · ${formatTime(elapsed())} · ${s.state.mistakes} mistakes · ${s.state.hintsUsed} hints` : ''}`,
+  ]
+  if (s && p) {
+    lines.push(`Puzzle: v${p.generatorVersion}-${p.size}-${p.seed.toString(36)} · ${p.size}×${p.size} ${p.difficulty} (asked ${p.requestedDifficulty}) · seed ${p.seed}`)
+    const auto = autoCross.value
+    lines.push('Regions a–l; marks: C crown, x cross, - auto-cross, ! miss, · open')
+    for (let r = 0; r < p.size; r++) {
+      const row = [...Array(p.size).keys()].map((c) => {
+        const cell = r * p.size + c
+        const mark = s.state.marks[cell]
+        return String.fromCharCode(97 + p.regions[cell]) + (mark === EMPTY && auto?.[cell] ? '-' : REPORT_MARKS[mark])
+      })
+      lines.push('  ' + row.join(' '))
+    }
+  }
+  lines.push(
+    `Progress: level ${progress.level}, ${progress.completed.length} solved · Endless ${unlocked.value.join(', ') || 'locked'}`,
+    `Settings: auto-cross ${settings.autoEliminate ? 'on' : 'off'} · theme ${settings.theme} · sound ${settings.sound ? 'on' : 'off'} · region spacing ${settings.regionSpacing ? 'on' : 'off'}`,
+    `Device: ${innerWidth}×${innerHeight} @${devicePixelRatio}x · ${matchMedia('(pointer: coarse)').matches ? 'touch' : 'mouse'} · ${matchMedia('(display-mode: standalone)').matches ? 'home screen app' : 'browser'} · ${navigator.language}`,
+    navigator.userAgent,
+  )
+  return lines.join('\n')
+}
+
 // ---- derived view state ----
 const puzzle = computed<Puzzle | null>(() => session.value?.puzzle ?? null)
 const autoCross = computed(() => {
@@ -913,7 +1043,7 @@ const guideCard = computed<Card | null>(() => {
 
 // ---- one-time tips ----
 /** Crosses placed by hand on cells a crown already rules out, before auto-cross is suggested. */
-const HAND_CROSSES_FOR_TIP = 10
+export const HAND_CROSSES_FOR_TIP = 10
 /** How long the board must sit still before a tip shows, so a card never lands mid-move. */
 const TIP_DELAY_MS = 1200
 let tipTimer: ReturnType<typeof setTimeout> | undefined
@@ -1085,6 +1215,8 @@ export function useGame() {
     rating,
     shimmer,
     pulse,
+    /** One-time tips given so far (test mode's overview). */
+    tips: readonly(tips),
     completedByLevel,
     progressLevel: computed(() => progress.level),
     solvedCount: computed(() => progress.completed.length),

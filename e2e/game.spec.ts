@@ -1,7 +1,7 @@
 import { expect, test } from '@playwright/test'
 import { autoCrossIn, cell, crossIn, crownIn, doubleTap, drag, levelPuzzle, openGame, STORAGE_KEY, tap } from './helpers'
 import { generatePuzzle } from '../src/engine/generator'
-import { endlessPuzzle } from '../src/game/endless'
+import { endlessPuzzle, unlockLevel } from '../src/game/endless'
 import { dailyPuzzle, dateKey } from '../src/game/daily'
 import { walkthroughStep } from '../src/game/walkthrough'
 import { findHint } from '../src/engine/hints'
@@ -537,5 +537,60 @@ test.describe('endless', () => {
     await expect(page.getByRole('button', { name: /^Levels\. Endless/ })).toBeVisible()
     await page.getByRole('button', { name: /^Levels/ }).click()
     await expect(page.locator('[data-tier="easy"] [data-testid="tier-stats"]')).toContainText(/1 solved · best \d+:\d\d/)
+  })
+})
+
+test.describe('test mode', () => {
+  test('jumps through levels, opening Endless on the way, and solves for a chosen rating', async ({ page }) => {
+    await openGame(page)
+    // The switch is always there in dev; in a production build five title taps reveal it.
+    await page.getByRole('button', { name: 'Settings' }).click()
+    await page.getByTestId('test-mode').check()
+    await expect(page.getByTestId('test-panel')).toBeVisible()
+    // This player has been given every tip.
+    const overview = page.getByTestId('tip-overview')
+    await expect(overview.locator('li')).toHaveCount(9)
+    await expect(overview.locator('.tip-state:not(.seen)')).toHaveCount(0)
+    await page.getByTestId('reset-tips').click()
+    await expect(overview.locator('.tip-state.seen')).toHaveCount(0)
+    await page.getByRole('button', { name: 'Close' }).click()
+    const bar = page.getByTestId('test-bar')
+    await bar.getByRole('button', { name: 'Next level' }).click()
+    await expect(page.getByTestId('level')).toHaveText('2')
+    await bar.getByTestId('test-level').fill(String(unlockLevel('medium') + 1))
+    await bar.getByTestId('test-level').press('Enter')
+    await expect(page.getByTestId('level')).toHaveText(String(unlockLevel('medium') + 1))
+    await page.getByRole('button', { name: /^Levels/ }).click()
+    await page.getByRole('tab', { name: /Endless/ }).click()
+    await expect(page.getByRole('button', { name: 'Play Endless Medium' })).toBeVisible()
+    await page.getByRole('button', { name: 'Close' }).click()
+    // A mistake and a cross, then a restart: an empty board with every crown at stake again.
+    const L = levelPuzzle(unlockLevel('medium') + 1)
+    const crossed = [...Array(L.n * L.n).keys()].find((c) => c !== L.wrongCell && !L.solutionCells.includes(c))!
+    await tap(page, crossed)
+    await doubleTap(page, L.wrongCell)
+    await expect(page.getByTestId('rating')).toHaveAttribute('aria-label', '2 of 3 crowns at stake')
+    await bar.getByRole('button', { name: 'Restart level' }).click()
+    await expect(page.getByTestId('rating')).toHaveAttribute('aria-label', '3 of 3 crowns at stake')
+    await expect(page.locator('.cell svg.cross, .cell .crown-icon')).toHaveCount(0)
+    await bar.getByRole('button', { name: 'Solve for 2 crowns' }).click()
+    await expect(page.getByTestId('earned-rating')).toHaveAttribute('aria-label', '2 of 3 crowns')
+  })
+
+  test("the tip overview opens a tip's first level at the step that needs it", async ({ page }) => {
+    await page.addInitScript((key) => {
+      if (sessionStorage.getItem('planted')) return
+      sessionStorage.setItem('planted', '1')
+      localStorage.setItem('crowndoku:test', '1')
+      const tips = { patterns: ['regionInLine', 'lineInRegion'], autoCross: true }
+      localStorage.setItem(key, JSON.stringify({ v: 1, level: 3, settings: { seenIntro: true, autoEliminate: true, sound: false }, tips }))
+    }, STORAGE_KEY)
+    await page.goto('/')
+    await page.locator('.cell').first().waitFor()
+    await page.getByRole('button', { name: 'Settings' }).click()
+    await page.getByTestId('tip-overview').getByText('Two cells left, touching both').click()
+    await page.getByTestId('tip-step-touchPair').click()
+    await expect(page.getByTestId('level')).toHaveText('27')
+    await expect(page.getByTestId('guide')).toContainText('only two open cells left')
   })
 })
