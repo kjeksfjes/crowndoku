@@ -35,7 +35,7 @@ Playwright uses the system Google Chrome (`channel: 'chrome'`) and starts its ow
 
 Regions are told apart by color on an even grid. For players who find the colors hard to tell apart, **Settings → Accessibility → Region spacing** groups each region's tiles, with wider gaps at region borders, so regions read as shapes without relying on color.
 
-The theme follows the device's light or dark appearance; **Settings → Appearance → Theme** can pin Light or Dark instead. Dark mode is its own warm palette, not an inversion: a brown-black page, a sunk board tray, and region colors re-tuned in OKLCH (same hues, mid-tone lightness) so they stay distinct and the dark crosses on them keep their contrast.
+The theme follows the device's light or dark appearance; **Settings → Appearance → Theme** can pin Light or Dark instead. Dark mode is its own warm palette, not an inversion: a brown-black page, a sunk board tray, and region colors re-tuned in OKLCH (same hues, mid-tone lightness) so they stay distinct and the dark crosses on them keep their contrast. Each board picks its colors by its seed from the sets with the fewest look-alike pairs (closer than 0.05 in OKLab, in whichever theme they're closer): none up to 7×7, as few as the 12 colors allow from 8×8, and those never side by side.
 
 A crown is checked against the solution the instant it is placed, and either way the result is final. A correct crown stays for good. A wrong crown never stays on the board: it flashes red and leaves a permanent **miss**, a muted red ✕. No tap, drag, undo or restart removes either one. *Auto-cross* (off by default, so new players learn what a crown rules out) shows every cell a correct crown rules out, over any cross you put there yourself, and those cells are settled too.
 
@@ -68,7 +68,7 @@ src/
     store.ts         Vue store: wires session to sound, timer, hints, saves
   worker/            generator Web Worker + promise client with prefetch cache
   components/        Vue UI (board, cells, bars, sheets, completion)
-  ui/palette.ts      region colors, assigned for maximum neighbour contrast
+  ui/palette.ts      region colors: no look-alikes, maximum neighbour contrast
 ```
 
 The layers depend one way: `engine` knows nothing about the game, `game/session` knows nothing about Vue, and only `store.ts` and the components touch Vue.
