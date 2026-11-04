@@ -30,6 +30,7 @@ import { regionCells } from '../engine/rules'
 import { dailyPuzzle, dateKey } from './daily'
 import { ENDLESS_SIZES, ENDLESS_TIERS, endlessPuzzle, randomSeed, unlockLevel, unlockedTiers, type EndlessTier } from './endless'
 import { walkthroughStep } from './walkthrough'
+import { inputWords } from '../ui/inputWords'
 import type { Tips } from './persistence'
 import { PATTERN_TECHNIQUE, PATTERN_TIPS, patternsFromTechniques, TIP_PATTERNS } from './tips'
 
@@ -887,7 +888,7 @@ const autoCross = computed(() => {
 })
 const guide = computed(() => {
   const s = session.value
-  return s && introActive.value ? walkthroughStep(s.puzzle, s.crownCells(), s.crossCells(), guideStarted.value) : null
+  return s && introActive.value ? walkthroughStep(s.puzzle, s.crownCells(), s.crossCells(), guideStarted.value, inputWords) : null
 })
 // The last card goes away with the player's next move.
 watch(guide, (now, before) => {

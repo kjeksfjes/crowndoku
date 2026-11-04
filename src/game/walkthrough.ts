@@ -1,6 +1,7 @@
 import { findHint } from '../engine/hints'
 import { colOf, neighbors8, rowOf } from '../engine/rules'
 import type { Puzzle } from '../engine/types'
+import { capitalize, TOUCH_WORDS, type InputWords } from '../ui/inputWords'
 
 /**
  * The first-level walkthrough: a few guided moves that teach the rules and
@@ -53,8 +54,18 @@ const WELCOME: GuideStep = {
  * crosses (misses included), and whether they've started from the welcome
  * card. Once the guided moves are done it is 'finish'.
  */
-export function walkthroughStep(puzzle: Puzzle, crowns: readonly number[], crosses: readonly number[], started = true): GuideStep {
+export function walkthroughStep(
+  puzzle: Puzzle,
+  crowns: readonly number[],
+  crosses: readonly number[],
+  started = true,
+  words: InputWords = TOUCH_WORDS,
+): GuideStep {
   if (!started && !crowns.length && !crosses.length) return WELCOME
+  const tap = words.tap
+  const Tap = capitalize(tap)
+  const doubleTap = words.doubleTap
+  const DoubleTap = capitalize(doubleTap)
   const n = puzzle.size
   const crownSet = new Set(crowns)
   const crossSet = new Set(crosses)
@@ -68,8 +79,8 @@ export function walkthroughStep(puzzle: Puzzle, crowns: readonly number[], cross
     return {
       id: 'crown',
       message: crossSet.has(anchor)
-        ? 'A single tap marks a cell as ruled out. Tap it again to clear the mark, then double-tap it quickly to place a crown.'
-        : 'Every row, column and color region gets exactly one crown. This color region has only one cell, so its crown goes here. Double-tap it to place the crown.',
+        ? `A single ${tap} marks a cell as ruled out. ${Tap} it again to clear the mark, then ${doubleTap} it quickly to place a crown.`
+        : `Every row, column and color region gets exactly one crown. This color region has only one cell, so its crown goes here. ${DoubleTap} it to place the crown.`,
       focus: first.focus,
       place: anchor,
       eliminate: [],
@@ -80,9 +91,9 @@ export function walkthroughStep(puzzle: Puzzle, crowns: readonly number[], cross
   const column = [...Array(n).keys()].map((r) => r * n + colOf(anchor, n))
   const touching = neighbors8(anchor, n)
   const steps: [GuideStepId, number[], number[], (left: number[]) => string][] = [
-    ['row', row, row, (left) => `A crown rules out the rest of its row. ${pick(left, 'Tap the marked cell to cross it out.', 'Drag along the row to cross those cells out.')}`],
-    ['column', column, column, (left) => `It rules out the rest of its column too. ${pick(left, 'Tap the marked cell to cross it out.', 'Drag down the column to cross them out.')}`],
-    ['touch', touching, [anchor, ...touching], (left) => `Crowns never touch, not even diagonally. ${pick(left, 'Tap the marked cell to cross it out.', 'Tap each marked cell to cross it out.')}`],
+    ['row', row, row, (left) => `A crown rules out the rest of its row. ${pick(left, `${Tap} the marked cell to cross it out.`, 'Drag along the row to cross those cells out.')}`],
+    ['column', column, column, (left) => `It rules out the rest of its column too. ${pick(left, `${Tap} the marked cell to cross it out.`, 'Drag down the column to cross them out.')}`],
+    ['touch', touching, [anchor, ...touching], (left) => `Crowns never touch, not even diagonally. ${pick(left, `${Tap} the marked cell to cross it out.`, `${Tap} each marked cell to cross it out.`)}`],
   ]
   for (const [id, cells, focus, text] of steps) {
     const left = open(cells)
@@ -94,7 +105,7 @@ export function walkthroughStep(puzzle: Puzzle, crowns: readonly number[], cross
   const unit = next.deduction.units[0]
   const message =
     unit >= 2 * n
-      ? 'Your crosses have left this color region with just one open cell, so its crown goes there. Double-tap it.'
-      : `${next.message} Double-tap it.`
+      ? `Your crosses have left this color region with just one open cell, so its crown goes there. ${DoubleTap} it.`
+      : `${next.message} ${DoubleTap} it.`
   return { id: 'next', message, focus: next.focus, place: next.place, eliminate: [] }
 }

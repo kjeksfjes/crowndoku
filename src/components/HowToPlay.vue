@@ -2,6 +2,7 @@
 import SheetDialog from './SheetDialog.vue'
 import CrownIcon from './CrownIcon.vue'
 import { PALETTE, regionColor } from '../ui/palette'
+import { capitalize, inputWords } from '../ui/inputWords'
 
 defineProps<{ open: boolean }>()
 const emit = defineEmits<{ close: []; guided: [] }>()
@@ -25,11 +26,12 @@ const RULES: { text: string; colors: string[]; crossed: number[] }[] = [
 ]
 const CROWN = 4
 
-/** The gestures as a strip of three tiles, with the touch drawn over them. */
+/** The gestures as a strip of three tiles, with the press drawn over them; tap or click to suit the device. */
+const Tap = capitalize(inputWords.tap)
 const GESTURES: { kind: 'tap' | 'drag' | 'double'; color: string; marks: ('cross' | 'crown' | null)[]; verb: string; text: string }[] = [
-  { kind: 'tap', color: 'butter', marks: [null, 'cross', null], verb: 'Tap', text: "to mark a cell you've ruled out. Tap again to clear it." },
+  { kind: 'tap', color: 'butter', marks: [null, 'cross', null], verb: Tap, text: `to mark a cell you've ruled out. ${Tap} again to clear it.` },
   { kind: 'drag', color: 'sky', marks: ['cross', 'cross', 'cross'], verb: 'Drag', text: 'across cells to mark several at once.' },
-  { kind: 'double', color: 'sage', marks: [null, 'crown', null], verb: 'Double-tap', text: 'to place a crown. A wrong guess turns into a red cross.' },
+  { kind: 'double', color: 'sage', marks: [null, 'crown', null], verb: capitalize(inputWords.doubleTap), text: 'to place a crown. A wrong guess turns into a red cross.' },
 ]
 </script>
 
