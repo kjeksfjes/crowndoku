@@ -8,6 +8,7 @@ import { formatTime } from '../ui/format'
 import { ratingFor } from '../game/rating'
 import { sound } from '../game/audio'
 import { FLIGHT_MS, finale, finaleTimeline } from '../game/finale'
+import { upNext } from '../game/upnext'
 
 /**
  * `mode`: a progression level moves on to the next one; an endless puzzle
@@ -15,7 +16,8 @@ import { FLIGHT_MS, finale, finaleTimeline } from '../game/finale'
  * a dev sandbox puzzle returns to the player's level (`next`). `regions` sets
  * the length of the board's part of the win sequence, which the card waits
  * for. `unlock` names an Endless tier this solve opened; `endlessStats` are
- * the tier's totals after an endless solve.
+ * the tier's totals after an endless solve. `unlocked`: the Endless tiers
+ * open so far, so the next level can say when solving it opens one.
  */
 const props = defineProps<{
   record: CompletedLevel
@@ -25,7 +27,9 @@ const props = defineProps<{
   unlock: { tier: EndlessTier; first: boolean } | null
   tier: EndlessTier | null
   endlessStats: { solved: number; bestMs: number | null; best: 'first' | 'faster' | null } | null
+  unlocked: EndlessTier[]
 }>()
+const ahead = computed(() => upNext(props.next.level, props.unlocked))
 const emit = defineEmits<{ next: []; back: [] }>()
 const overlay = ref<HTMLElement | null>(null)
 const card = ref<HTMLElement | null>(null)
@@ -252,7 +256,9 @@ onBeforeUnmount(() => {
           v-if="endlessStats.bestMs !== null"
         > · best {{ formatTime(endlessStats.bestMs) }}</template>
       </p>
-      <p v-else class="upnext">Level {{ next.level }} · {{ next.size }}×{{ next.size }} · {{ LABELS[next.difficulty] }}</p>
+      <p v-else class="upnext" data-testid="up-next">
+        {{ ahead.line }}<template v-if="mode === 'progression' && ahead.note"><br /><span class="upnext-note">{{ ahead.note }}</span></template>
+      </p>
     </div>
     <svg
       v-for="i in rating"
@@ -427,7 +433,12 @@ dd {
 .upnext {
   margin: 12px 0 0;
   font-size: 0.8rem;
+  line-height: 1.5;
   color: var(--ink-faint);
+}
+.upnext-note {
+  color: var(--ink-soft);
+  font-weight: 600;
 }
 @keyframes fade {
   from {

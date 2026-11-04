@@ -132,6 +132,18 @@ test.describe('rules and progress', () => {
     await expect(page.getByTestId('level')).toHaveText('2')
   })
 
+  test('finishing a row by hand gives it a quiet pulse', async ({ page }) => {
+    await openGame(page, { autoEliminate: false })
+    const n = L1.n
+    const crown = L1.solutionCells[0]
+    await doubleTap(page, crown)
+    await page.waitForTimeout(1600)
+    const row = [...Array(n).keys()].map((c) => Math.floor(crown / n) * n + c).filter((c) => c !== crown)
+    await expect(cell(page, row[0]).locator('.sheen')).toHaveCount(0)
+    await drag(page, row)
+    for (const c of row) await expect(cell(page, c).locator('.sheen')).toHaveCount(1)
+  })
+
   test('hints explain a step and can be applied', async ({ page }) => {
     await openGame(page)
     await page.getByRole('button', { name: 'Hint' }).click()

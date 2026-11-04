@@ -7,7 +7,7 @@ import { CROSS, CROWN, MISS } from '../game/session'
 import { assignRegionColors, PALETTE, regionColor } from '../ui/palette'
 import { settings } from '../game/store'
 import { registerHapticSwitch, switchHapticsSupported } from '../game/haptics'
-import { finale, finaleTimeline } from '../game/finale'
+import { FINALE_HOLD_MS, finale, finaleTimeline } from '../game/finale'
 
 const game = useGame()
 const { actions } = game
@@ -139,6 +139,42 @@ const sheen = computed(() => {
   return sh ? { token: sh.token, cells: new Set(sh.cells) } : null
 })
 
+/** A cell's sheen: the win sequence's, else a new crown's, else a pulse's. */
+function sheenFor(cell: number) {
+  const box = regionBoxes.value[cell]
+  const f = finaleView.value
+  if (f) return { sheenKey: FINALE_SHEEN, sheenDelay: f.sheenAt.get(cell) ?? 0, regionBox: box }
+  if (sheen.value?.cells.has(cell)) return { sheenKey: sheen.value.token, sheenDelay: 0, regionBox: box }
+  const p = pulseView.value?.cells.get(cell)
+  if (p) return { sheenKey: pulseView.value!.token, sheenDelay: p.delay, regionBox: p.box }
+  return { sheenKey: 0, sheenDelay: 0, regionBox: box }
+}
+
+/** A column's cells light up one after another, this far apart (ms). */
+const COLUMN_STEP_MS = 60
+
+/**
+ * The quiet pulse along a just-resolved row, column or region, through the
+ * sheen: a row is one band sweeping along it, a column lights up cell by cell
+ * from the top, and a region sweeps like a crown's sheen.
+ */
+const pulseView = computed(() => {
+  const p = game.pulse.value
+  if (!p) return null
+  const n = size.value
+  const skip = new Set(p.skip)
+  const cells = new Map<number, { box: { x: number; y: number; w: number; h: number }; delay: number }>()
+  for (const u of p.units) {
+    for (let i = 0; i < n; i++) {
+      if (u < n) cells.set(u * n + i, { box: { x: i, y: 0, w: n, h: 1 }, delay: 0 })
+      else if (u < 2 * n) cells.set(i * n + (u - n), { box: { x: 0, y: 0, w: 1, h: 1 }, delay: i * COLUMN_STEP_MS })
+    }
+    if (u >= 2 * n) puzzle.value.regions.forEach((id, c) => id === u - 2 * n && cells.set(c, { box: regionBoxes.value[c], delay: 0 }))
+  }
+  for (const c of skip) cells.delete(c)
+  return { token: p.token, cells }
+})
+
 /**
  * Win sequence: regions take their turn in crown order from the top row.
  * Each crown hops as the sheen sweeps across its region.
@@ -185,9 +221,7 @@ const cells = computed(() => {
       edges: edges.value[cell],
       innerCorners: innerCorners.value[cell],
       topTrims: topTrims.value[cell],
-      sheenKey: finaleView.value ? FINALE_SHEEN : sheen.value?.cells.has(cell) ? sheen.value.token : 0,
-      sheenDelay: finaleView.value?.sheenAt.get(cell) ?? 0,
-      regionBox: regionBoxes.value[cell],
+      ...sheenFor(cell),
     }
   })
 })
@@ -291,7 +325,7 @@ function onKeydown(e: KeyboardEvent) {
 </script>
 
 <template>
-  <div class="board" :class="{ spaced: settings.regionSpacing, 'is-complete': complete, 'finale-skip': complete && finale.skipped, 'has-hint': !!hintView }" :style="{ '--n': size }">
+  <div class="board" :class="{ spaced: settings.regionSpacing, 'is-complete': complete, 'finale-skip': complete && finale.skipped, 'has-hint': !!hintView }" :style="{ '--n': size, '--finale-hold': `${FINALE_HOLD_MS}ms` }">
     <component :is="useSwitchHaptics ? 'label' : 'div'" class="haptic-surface">
       <input v-if="useSwitchHaptics" ref="hapticSwitch" class="haptic-switch" type="checkbox" switch tabindex="-1" aria-hidden="true" />
       <div
@@ -422,12 +456,13 @@ function onKeydown(e: KeyboardEvent) {
   --seam-radius: 0px;
   --inner-radius: 0px;
   --merge: 1;
-  /* Starts once the crosses have mostly faded; finale.ts times the sheens after it. */
+  /* Starts once the crosses have mostly faded, after the hold (finale.ts), which times the sheens after it. */
+  --merge-at: calc(var(--finale-hold) + 0.25s);
   transition:
-    --seam-gap 0.8s var(--ease-in-out) 0.25s,
-    --seam-radius 0.8s var(--ease-in-out) 0.25s,
-    --inner-radius 0.8s var(--ease-in-out) 0.25s,
-    --merge 0.8s var(--ease-in-out) 0.25s;
+    --seam-gap 0.8s var(--ease-in-out) var(--merge-at),
+    --seam-radius 0.8s var(--ease-in-out) var(--merge-at),
+    --inner-radius 0.8s var(--ease-in-out) var(--merge-at),
+    --merge 0.8s var(--ease-in-out) var(--merge-at);
 }
 .grid {
   position: relative;
@@ -465,13 +500,13 @@ function onKeydown(e: KeyboardEvent) {
   opacity: 0;
   scale: 0.6;
   transition:
-    opacity 0.3s ease-in,
-    scale 0.3s ease-in;
+    opacity 0.3s ease-in var(--finale-hold),
+    scale 0.3s ease-in var(--finale-hold);
 }
 /* Crossed tiles regain their full colour as the regions merge. */
 .board.is-complete :deep(.is-crossed .tile) {
   background-color: var(--cell-color);
-  transition: background-color 0.8s var(--ease-in-out) 0.25s;
+  transition: background-color 0.8s var(--ease-in-out) var(--merge-at);
 }
 /* Concave corners round off as the regions merge: the tile corner is cut back and the fillet fills in. */
 .board.is-complete :deep(.tile) {

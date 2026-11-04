@@ -22,6 +22,7 @@ export type SoundName =
   | 'undo'
   | 'hint'
   | 'region'
+  | 'resolve'
   | 'complete'
   | 'rate'
   // Controls outside the board: quieter, from the same wood and felt.
@@ -290,6 +291,9 @@ class SoundEngine {
       case 'region':
         // A quiet low note under the region's sheen.
         return this.mallet(t, 261.6, 0.06, 0.6, 0.015)
+      case 'resolve':
+        // A row, column or region finished: a soft note, quieter than a crown's.
+        return this.mallet(t, 392, 0.045, 0.5, 0.015)
       case 'complete':
         // A warm C major chord (C3 C4 E4 G4) that fades in and darkens.
         for (const f of [130.8, 261.6, 329.6, 392]) this.pad(t, f, f < 200 ? 0.05 : 0.06, 1.8)

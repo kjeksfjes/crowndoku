@@ -3,7 +3,7 @@ import { findHint, type Hint } from '../engine/hints'
 import { GENERATOR_VERSION } from '../engine/generator'
 import { levelConfig } from '../engine/progression'
 import { DIFFICULTY_LABELS, type Puzzle, type Technique } from '../engine/types'
-import { GameSession, CROWN, MISS } from './session'
+import { GameSession, CROSS, CROWN, MISS } from './session'
 import {
   encodeHistory,
   encodeMarks,
@@ -106,6 +106,14 @@ let resetting = false
 const shimmer = shallowRef<{ cells: number[]; token: number } | null>(null)
 let shimmerToken = 0
 const SHIMMER_MS = 1400
+/**
+ * Rows, columns and regions just resolved (units: rows, then columns, then
+ * regions), for a quiet pulse. `skip`: cells a crown's sheen has, which sit
+ * the pulse out, or their sheen would play again when the crown's ends.
+ */
+const pulse = shallowRef<{ units: number[]; token: number; skip: number[] } | null>(null)
+/** The units resolved as of the last change, so a pulse goes only to those just finished. */
+let resolved = new Set<number>()
 /** Bumps on every board change; used to count a hint once per board state. */
 let boardVersion = 0
 let hintCountedAt = -1
@@ -255,9 +263,49 @@ function play(name: SoundName, step = 0) {
   sound.play(name, step)
 }
 
+/**
+ * Units resolved on the board: holding a crown, with every other cell crossed
+ * out, missed, or ruled out by auto-cross.
+ */
+function resolvedUnits(s: GameSession): Set<number> {
+  const n = s.size
+  const marks = s.state.marks
+  const auto = autoCrossOn.value ? s.attackedMask() : null
+  const out = new Set<number>()
+  const units = [
+    ...[...Array(n).keys()].map((r) => [...Array(n).keys()].map((c) => r * n + c)),
+    ...[...Array(n).keys()].map((c) => [...Array(n).keys()].map((r) => r * n + c)),
+    ...regionCells(s.puzzle),
+  ]
+  units.forEach((cells, u) => {
+    const crowns = cells.filter((c) => marks[c] === CROWN).length
+    if (crowns === 1 && cells.every((c) => marks[c] === CROWN || marks[c] === CROSS || marks[c] === MISS || auto?.[c])) out.add(u)
+  })
+  return out
+}
+
+/** Pulses the units resolved since the last change, apart from `except` (a new crown's region, which has its own sheen). */
+function pulseResolved(s: GameSession, except: number | null) {
+  const now = resolvedUnits(s)
+  const fresh = [...now].filter((u) => !resolved.has(u) && u !== except)
+  resolved = now
+  // The winning move gets the win sequence instead.
+  if (!fresh.length || s.state.complete) return
+  const token = ++shimmerToken
+  pulse.value = { units: fresh, token, skip: shimmer.value?.cells ?? [] }
+  // A new crown already sounds; a second note on top of it would clash.
+  if (except === null) play('resolve')
+  setTimeout(() => {
+    if (pulse.value?.token === token) pulse.value = null
+  }, SHIMMER_MS + 60 * s.size)
+}
+
 function startShimmer(s: GameSession, crown: number) {
   const token = ++shimmerToken
-  shimmer.value = { cells: regionCells(s.puzzle)[s.puzzle.regions[crown]], token }
+  const cells = regionCells(s.puzzle)[s.puzzle.regions[crown]]
+  shimmer.value = { cells, token }
+  // A pulse still running gives these cells up for good, the same way.
+  if (pulse.value) pulse.value = { ...pulse.value, skip: [...pulse.value.skip, ...cells] }
   setTimeout(() => {
     if (shimmer.value?.token === token) shimmer.value = null
   }, SHIMMER_MS)
@@ -266,6 +314,7 @@ function startShimmer(s: GameSession, crown: number) {
 /** Fresh board: reset per-level feedback state. */
 function resetLevelFeedback() {
   shimmer.value = null
+  pulse.value = null
   stopFinale()
 }
 
@@ -305,14 +354,24 @@ function lockedFeedback(s: GameSession, cell: number) {
   }
 }
 
-function changed() {
+/**
+ * After every board change. `finished`: the move was the player's own
+ * crossing or crown, so units it resolved get a pulse (all but `except`).
+ */
+function changed(finished?: { except: number | null }) {
   boardVersion++
   hint.value = null
   tip.value = null
+  const s = session.value
+  if (s && finished) pulseResolved(s, finished.except)
+  else if (s) resolved = resolvedUnits(s)
   noteHandCrossing()
   scheduleTips()
   persist()
 }
+
+/** A crown's region, as a unit number. */
+const regionUnit = (s: GameSession, cell: number) => 2 * s.size + s.puzzle.regions[cell]
 
 const crownStatus = (s: GameSession) => `${s.crownCount()} of ${s.size} crowns.`
 
@@ -574,7 +633,7 @@ function crownFeedback(s: GameSession, cell: number, result: ReturnType<GameSess
     startShimmer(s, cell)
     haptic(12)
     announce(`Crown placed. ${crownStatus(s)}`)
-    changed()
+    changed({ except: regionUnit(s, cell) })
     if (s.state.complete) complete(s)
   } else if (result === 'blocked') {
     flashError(cell)
@@ -601,7 +660,7 @@ export const actions = {
     if (result === 'ignored') return
     tapHaptic()
     play(result === 'crossed' ? 'cross' : 'erase')
-    changed()
+    changed({ except: null })
   },
 
   doubleTap(cell: number) {
@@ -636,7 +695,7 @@ export const actions = {
 
   dragEnd() {
     const s = session.value
-    if (s?.endDrag()) changed()
+    if (s?.endDrag()) changed({ except: null })
   },
 
   undo() {
@@ -687,7 +746,7 @@ export const actions = {
     play(placed ? 'crown' : 'cross')
     if (placed) startShimmer(s, h.place!)
     announce(placed ? `Crown placed. ${crownStatus(s)}` : 'Cells crossed out.')
-    changed()
+    changed({ except: placed ? regionUnit(s, h.place!) : null })
     if (s.state.complete) complete(s)
   },
 
@@ -914,8 +973,13 @@ function showFreeHint(h: Hint) {
   announce(h.message)
 }
 
-// A new board: tips come once it has settled.
-watch(session, scheduleTips)
+// A new board: tips come once it has settled, and only what's finished from here on pulses.
+watch(session, (s) => {
+  resolved = s ? resolvedUnits(s) : new Set()
+  scheduleTips()
+})
+// Switching auto-cross changes what counts as crossed out, without anything being finished.
+watch(autoCrossOn, () => session.value && (resolved = resolvedUnits(session.value)))
 const crownCount = computed(() => session.value?.state.marks.filter((m) => m === CROWN).length ?? 0)
 const canUndo = computed(() => status.value === 'playing' && (session.value?.state.history.length ?? 0) > 0)
 /** Crowns still at stake on the current board. */
@@ -987,6 +1051,8 @@ export function useGame() {
     todayDaily,
     endless,
     endlessTiers,
+    /** Endless tiers open so far. */
+    unlockedTiers: unlocked,
     endlessUnlocked: computed(() => unlocked.value.length > 0),
     /** Endless has opened but its tab has never been looked at. */
     endlessUnvisited: computed(() => unlocked.value.length > 0 && endlessProgress.seen.length === 0),
@@ -994,6 +1060,7 @@ export function useGame() {
     lastEndless,
     rating,
     shimmer,
+    pulse,
     completedByLevel,
     progressLevel: computed(() => progress.level),
     solvedCount: computed(() => progress.completed.length),
