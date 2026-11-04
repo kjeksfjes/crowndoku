@@ -120,9 +120,14 @@ describe('persistence', () => {
     expect(data.endless.stats).toEqual({ easy: { solved: 4, bestMs: 61000 }, hard: { solved: 2, bestMs: null } })
   })
 
-  it('tells a save from before tips apart, and keeps only known techniques', () => {
+  it('tells a save from before tips apart, and keeps only known patterns', () => {
     expect(parseSave(JSON.stringify({ v: 1, level: 40 })).tips).toBeNull()
-    const tips = { techniques: ['neighborhood', 'magic', 'neighborhood'], autoCross: 'yes' }
-    expect(parseSave(JSON.stringify({ v: 1, tips })).tips).toEqual({ techniques: ['neighborhood'], autoCross: false })
+    const tips = { patterns: ['touchPair', 'magic', 'touchPair'], autoCross: 'yes' }
+    expect(parseSave(JSON.stringify({ v: 1, tips })).tips).toEqual({ patterns: ['touchPair'], autoCross: false })
+  })
+
+  it('reads tips kept by technique as the patterns those cards covered', () => {
+    const tips = { techniques: ['confinement', 'neighborhood', 'magic'], autoCross: true }
+    expect(parseSave(JSON.stringify({ v: 1, tips })).tips).toEqual({ patterns: ['regionInLine', 'lineInRegion', 'reach'], autoCross: true })
   })
 })

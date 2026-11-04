@@ -1,6 +1,14 @@
 import type { Puzzle } from './types'
-import { createContext, createState, nextDeduction, placeCrown, unitIndex, unitKind, type Deduction, type LogicContext } from './logic'
+import { createContext, createState, nextDeduction, placeCrown, unitIndex, unitKind, type Deduction, type LogicContext, type LogicState } from './logic'
 import { solutionCells } from './rules'
+
+/**
+ * The pattern behind a step, finer than its technique: which way a
+ * confinement or hall set runs, and how a neighborhood probe reaches the
+ * cells it wipes out (touching just two, touching more, or by row, column or
+ * region). Tips introduce each one (game/tips.ts).
+ */
+export type Pattern = 'single' | 'regionInLine' | 'lineInRegion' | 'touchPair' | 'touchMany' | 'reach' | 'hallRegions' | 'hallLines' | 'forcing'
 
 export type Hint =
   | {
@@ -12,6 +20,7 @@ export type Hint =
   | {
       kind: 'deduction'
       deduction: Deduction
+      pattern: Pattern
       /** Cells of the units the reasoning is about. */
       focus: number[]
       /** Cells the hint crosses out. */
@@ -124,6 +133,24 @@ function explainForcing(ctx: LogicContext, d: Deduction): string {
   return `Imagine a crown on the marked cell. ${lead} ${steps} ${end}`
 }
 
+function patternOf(ctx: LogicContext, state: LogicState, d: Deduction): Pattern {
+  const fromRegion = unitKind(ctx, d.units[0]) === 'region'
+  switch (d.technique) {
+    case 'single':
+    case 'forcing':
+      return d.technique
+    case 'confinement':
+      return fromRegion ? 'regionInLine' : 'lineInRegion'
+    case 'hallSet':
+      return fromRegion ? 'hallRegions' : 'hallLines'
+    case 'neighborhood': {
+      if (d.reach !== 'touch') return 'reach'
+      const open = ctx.unitCells[d.units[0]].filter((c) => state.cand[c]).length
+      return open === 2 ? 'touchPair' : 'touchMany'
+    }
+  }
+}
+
 const capitalize = (s: string) => s[0].toUpperCase() + s.slice(1)
 
 /**
@@ -159,6 +186,7 @@ export function findHint(puzzle: Puzzle, crowns: readonly number[], crosses: rea
     return {
       kind: 'deduction',
       deduction: d,
+      pattern: patternOf(ctx, state, d),
       focus,
       eliminate: d.eliminate,
       place: d.place,

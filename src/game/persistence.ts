@@ -1,6 +1,8 @@
 import { TECHNIQUES } from '../engine/logic'
-import { DIFFICULTIES, type Difficulty, type Puzzle, type Technique } from '../engine/types'
+import { DIFFICULTIES, type Difficulty, type Puzzle } from '../engine/types'
 import { isEndlessTier, type EndlessTier } from './endless'
+import { patternsFromTechniques, TIP_PATTERNS } from './tips'
+import type { Pattern } from '../engine/hints'
 import { CROSS, CROWN, HISTORY_LIMIT, MISS, type HistoryMark, type Mark, type SessionState, type Transaction, type TxKind } from './session'
 
 /**
@@ -117,7 +119,7 @@ export interface SaveData {
    */
   endless: { active: EndlessActive[]; unlocked: EndlessTier[]; seen: EndlessTier[]; stats: Partial<Record<EndlessTier, EndlessStats>> }
   /**
-   * One-time tips already given: the techniques introduced so far, and
+   * One-time tips already given: the patterns introduced so far, and
    * whether auto-cross has been suggested. Null in a save from before tips,
    * so the store can tell an existing player from a new one.
    */
@@ -125,7 +127,7 @@ export interface SaveData {
 }
 
 export interface Tips {
-  techniques: Technique[]
+  patterns: Pattern[]
   autoCross: boolean
 }
 
@@ -207,10 +209,13 @@ function parseEndless(raw: unknown): SaveData['endless'] {
   return { active, unlocked, seen, stats }
 }
 
+/** Tips are kept by pattern; a save that kept them by technique gives the patterns those cards covered. */
 function parseTips(raw: unknown): Tips | null {
   if (!isObj(raw)) return null
-  const techniques = Array.isArray(raw.techniques) ? [...new Set(raw.techniques.filter((t): t is Technique => TECHNIQUES.includes(t as Technique)))] : []
-  return { techniques, autoCross: raw.autoCross === true }
+  const known = <T extends string>(list: unknown, valid: readonly T[]): T[] =>
+    Array.isArray(list) ? [...new Set(list.filter((x): x is T => valid.includes(x as T)))] : []
+  const patterns = Array.isArray(raw.patterns) ? known(raw.patterns, TIP_PATTERNS) : patternsFromTechniques(known(raw.techniques, TECHNIQUES))
+  return { patterns, autoCross: raw.autoCross === true }
 }
 
 export function parseSave(json: string | null): SaveData {

@@ -4,6 +4,7 @@ import { generatePuzzle } from '../src/engine/generator'
 import { endlessPuzzle } from '../src/game/endless'
 import { dailyPuzzle, dateKey } from '../src/game/daily'
 import { walkthroughStep } from '../src/game/walkthrough'
+import { findHint } from '../src/engine/hints'
 
 const L1 = levelPuzzle(1)
 const row = (r: number) => Array.from({ length: L1.n }, (_, c) => r * L1.n + c)
@@ -226,20 +227,20 @@ test.describe('walkthrough', () => {
 })
 
 test.describe('tips', () => {
-  test('a technique is introduced once, when the board first needs it, and showing it is free', async ({ page }) => {
+  test('a pattern is introduced once, when the board first needs it, and showing it is free', async ({ page }) => {
     // Level 2 opens with a confinement step; this player hasn't met one yet.
     await page.addInitScript((key) => {
       if (sessionStorage.getItem('planted')) return
       sessionStorage.setItem('planted', '1')
       const completed = [{ level: 1, timeMs: 60000, mistakes: 0, hints: 0 }]
-      localStorage.setItem(key, JSON.stringify({ v: 1, level: 2, completed, settings: { seenIntro: true, sound: false }, tips: { techniques: [], autoCross: true } }))
+      localStorage.setItem(key, JSON.stringify({ v: 1, level: 2, completed, settings: { seenIntro: true, sound: false }, tips: { patterns: [], autoCross: true } }))
     }, STORAGE_KEY)
     await page.goto('/')
     const card = page.getByTestId('guide')
-    await expect(card).toContainText('New trick')
+    await expect(card).toContainText('Tip: when all of')
     // Playing on doesn't dismiss it; only its buttons do.
     await tap(page, levelPuzzle(2).wrongCell)
-    await expect(card).toContainText('New trick')
+    await expect(card).toContainText('Tip: when all of')
     await card.getByRole('button', { name: 'Show me' }).click()
     await expect(page.getByTestId('hint').getByRole('button', { name: /Cross out/ })).toBeVisible()
     await expect(page.getByTestId('rating')).toHaveAttribute('aria-label', '3 of 3 crowns at stake')
@@ -247,6 +248,23 @@ test.describe('tips', () => {
     await page.locator('.cell').first().waitFor()
     await page.waitForTimeout(1600)
     await expect(card).toHaveCount(0)
+  })
+
+  test('level 2 introduces both confinement directions in turn', async ({ page }) => {
+    // Level 2 needs a region confined to a line, then a line confined to a region, right after.
+    await page.addInitScript((key) => {
+      if (sessionStorage.getItem('planted')) return
+      sessionStorage.setItem('planted', '1')
+      const completed = [{ level: 1, timeMs: 60000, mistakes: 0, hints: 0 }]
+      localStorage.setItem(key, JSON.stringify({ v: 1, level: 2, completed, settings: { seenIntro: true, sound: false }, tips: { patterns: [], autoCross: true } }))
+    }, STORAGE_KEY)
+    await page.goto('/')
+    const card = page.getByTestId('guide')
+    await expect(card).toContainText("all of a color region's open cells")
+    await card.getByRole('button', { name: "I'll find it" }).click()
+    const first = findHint(levelPuzzle(2).puzzle, [], [])
+    for (const c of first.kind === 'deduction' ? first.eliminate : []) await tap(page, c)
+    await expect(card).toContainText("all of a row's open cells")
   })
 })
 

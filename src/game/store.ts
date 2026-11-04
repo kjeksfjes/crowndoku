@@ -31,6 +31,7 @@ import { dailyPuzzle, dateKey } from './daily'
 import { ENDLESS_SIZES, ENDLESS_TIERS, endlessPuzzle, randomSeed, unlockLevel, unlockedTiers, type EndlessTier } from './endless'
 import { walkthroughStep } from './walkthrough'
 import type { Tips } from './persistence'
+import { PATTERN_TECHNIQUE, PATTERN_TIPS, patternsFromTechniques, TIP_PATTERNS } from './tips'
 
 /**
  * App-wide game store: wraps a GameSession with Vue reactivity and adds the
@@ -74,8 +75,8 @@ const today = ref(dateKey())
 /** Playing an endless puzzle (its tier). Away from the progression; each tier's game is saved. */
 const endless = ref<EndlessTier | null>(null)
 const endlessProgress = reactive<SaveData['endless']>({ ...saved.endless })
-/** Techniques the "new trick" cards cover, and the difficulty each first turns up at. */
-const INTRO_TECHNIQUES: [Technique, EndlessTier][] = [
+/** The difficulty each technique beyond singles first turns up at. */
+const TECHNIQUE_TIERS: [Technique, EndlessTier][] = [
   ['confinement', 'easy'],
   ['neighborhood', 'medium'],
   ['hallSet', 'medium'],
@@ -83,14 +84,14 @@ const INTRO_TECHNIQUES: [Technique, EndlessTier][] = [
 ]
 /**
  * One-time tips already given. A save from before tips belongs to an existing
- * player: they count as introduced to the techniques of levels they've passed,
+ * player: they count as introduced to the patterns of levels they've passed,
  * and as having chosen their auto-cross setting.
  */
 const tips = reactive<Tips>(
   saved.tips ??
     (saved.level === 1 && saved.completed.length === 0
-      ? { techniques: [], autoCross: false }
-      : { techniques: INTRO_TECHNIQUES.filter(([, d]) => saved.level > unlockLevel(d)).map(([t]) => t), autoCross: true }),
+      ? { patterns: [], autoCross: false }
+      : { patterns: patternsFromTechniques(TECHNIQUE_TIERS.filter(([, d]) => saved.level > unlockLevel(d)).map(([t]) => t)), autoCross: true }),
 )
 /** The next puzzle per tier, picked ahead so it can be generated in the background. */
 const nextEndless = new Map<EndlessTier, CustomPuzzle>()
@@ -216,7 +217,7 @@ function persist() {
     active: activeSave(),
     daily: { completed: dailyProgress.completed, active: dailyProgress.active },
     endless: { active: endlessProgress.active, unlocked: endlessProgress.unlocked, seen: endlessProgress.seen, stats: endlessProgress.stats },
-    tips: { techniques: tips.techniques, autoCross: tips.autoCross },
+    tips: { patterns: tips.patterns, autoCross: tips.autoCross },
   })
 }
 
@@ -248,7 +249,11 @@ export interface Card {
 }
 /** A one-off card, such as a tip; it stays until one of its buttons is pressed. */
 const tip = shallowRef<Card | null>(null)
-const dismissTip = () => (tip.value = null)
+/** Closing a tip lets the next one due follow, once the board has been still a moment. */
+const dismissTip = () => {
+  tip.value = null
+  scheduleTips()
+}
 /** The walkthrough has the player cross out cells by hand, so it holds auto-cross off. */
 const autoCrossOn = computed(() => settings.autoEliminate && !introActive.value)
 
@@ -906,14 +911,6 @@ const guideCard = computed<Card | null>(() => {
 })
 
 // ---- one-time tips ----
-const TECHNIQUE_INTROS: Partial<Record<Technique, string>> = {
-  confinement:
-    "New trick: when all of a region's open cells sit in one row or column, that line's crown belongs to the region, so the rest of the line is out. It works the other way round too.",
-  neighborhood: "New trick: if a crown on a cell would rule out every open cell of some row, column or region, that cell can't hold a crown.",
-  hallSet:
-    "New trick: when two regions only have open cells in the same two rows (or columns), those rows' crowns belong to them, so everything else in those rows is out.",
-  forcing: 'New trick: imagine a crown on a cell and follow the rules. If some row, column or region runs out of room, that cell is out.',
-}
 /** Crosses placed by hand on cells a crown already rules out, before auto-cross is suggested. */
 const HAND_CROSSES_FOR_TIP = 10
 /** How long the board must sit still before a tip shows, so a card never lands mid-move. */
@@ -934,37 +931,48 @@ function scheduleTips() {
   tipTimer = setTimeout(showDueTip, TIP_DELAY_MS)
 }
 
+/**
+ * Shows the tip due now, if any. A pattern the board needs next comes first,
+ * since the player needs it to get on; auto-cross is only a convenience.
+ */
 function showDueTip() {
   const s = playable()
   if (!s || hint.value || guide.value || tip.value) return
-  if (autoCrossDueOn && autoCrossDueOn !== s && !settings.autoEliminate && !tips.autoCross) {
-    autoCrossDueOn = null
-    tips.autoCross = true
-    persist()
-    tip.value = {
-      id: 'autoCross',
-      message: 'Tip: Auto-cross can cross out everything a crown rules out for you. You can switch it in Settings any time.',
-      actions: [
-        { label: 'No thanks', run: dismissTip },
-        { label: 'Turn it on', primary: true, run: () => ((settings.autoEliminate = true), dismissTip()) },
-      ],
-    }
-    return
-  }
-  const unseen = INTRO_TECHNIQUES.map(([t]) => t).filter((t) => !tips.techniques.includes(t) && s.puzzle.rating.counts[t] > 0)
-  if (!unseen.length) return
+  tip.value = patternTip(s) ?? autoCrossTip(s)
+}
+
+/** The tip for the pattern of the board's next step, the first time it comes up. */
+function patternTip(s: GameSession): Card | null {
+  const unseen = TIP_PATTERNS.filter((p) => !tips.patterns.includes(p) && s.puzzle.rating.counts[PATTERN_TECHNIQUE[p]] > 0)
+  if (!unseen.length) return null
   const next = findHint(s.puzzle, s.crownCells(), s.crossCells())
-  if (next.kind !== 'deduction' || !unseen.includes(next.deduction.technique)) return
-  const technique = next.deduction.technique
-  tips.techniques = [...tips.techniques, technique]
+  if (next.kind !== 'deduction' || !unseen.includes(next.pattern)) return null
+  const pattern = next.pattern
+  tips.patterns = [...tips.patterns, pattern]
   persist()
-  tip.value = {
-    id: technique,
-    message: TECHNIQUE_INTROS[technique]!,
+  return {
+    id: pattern,
+    message: PATTERN_TIPS[pattern]!,
     actions: [
       { label: "I'll find it", run: dismissTip },
-      // Being shown a technique for the first time costs no crown. The board may have moved on since.
+      // Being shown a pattern for the first time costs no crown. The board may have moved on since.
       { label: 'Show me', primary: true, run: () => showFreeHint() },
+    ],
+  }
+}
+
+/** Auto-cross suggested on the board after one where the player crossed out plenty by hand. */
+function autoCrossTip(s: GameSession): Card | null {
+  if (!autoCrossDueOn || autoCrossDueOn === s || settings.autoEliminate || tips.autoCross) return null
+  autoCrossDueOn = null
+  tips.autoCross = true
+  persist()
+  return {
+    id: 'autoCross',
+    message: 'Tip: Auto-cross can cross out everything a crown rules out for you. You can switch it in Settings any time.',
+    actions: [
+      { label: 'No thanks', run: dismissTip },
+      { label: 'Turn it on', primary: true, run: () => ((settings.autoEliminate = true), dismissTip()) },
     ],
   }
 }
