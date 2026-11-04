@@ -87,7 +87,7 @@ const hintView = computed(() => {
   // A nudge only rings where to look.
   if (game.hintStage.value === 'nudge') return { roles, steps, focus: new Set(h.focus) }
   if (h.kind === 'deduction') {
-    for (const c of h.eliminate) roles.set(c, h.probe === c ? 'probe' : 'eliminate')
+    for (const c of h.eliminate) roles.set(c, h.probes?.includes(c) ? 'probe' : 'eliminate')
     if (h.place !== undefined) roles.set(h.place, 'place')
     h.chain?.forEach((c, i) => {
       roles.set(c, 'chain')

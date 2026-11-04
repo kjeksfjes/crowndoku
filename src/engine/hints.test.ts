@@ -3,6 +3,7 @@ import { findHint } from './hints'
 import { generatePuzzle } from './generator'
 import { createRng } from './rng'
 import { solve } from './solver'
+import { generateLevel } from '../game/levels'
 
 describe('findHint', () => {
   it('only suggests sound steps from arbitrary (correct) player states', () => {
@@ -34,7 +35,25 @@ describe('findHint', () => {
     const crosses = [0, 2, 3, 4, 5, 6, 7, 8, 9, 10, 12, 14, 15, 17, 18, 19, 20, 22, 23, 24, 30, 37, 42, 44]
     const hint = findHint(puzzle, [1, 16], crosses)
     expect(hint.kind === 'deduction' && hint.deduction.reach).toBe('touch')
-    expect(hint.kind === 'deduction' && hint.probe).toBe(5 * n + 4)
+    expect(hint.kind === 'deduction' && hint.probes).toContain(5 * n + 4)
+  })
+
+  it('marks every cell that wipes out a unit the same way, such as both cells touching a pair', () => {
+    // Level 27 at its first two-cell step: row 4 has two open cells left, and
+    // the cells above them (r3c5, r3c6) each touch both.
+    const { puzzle } = generateLevel(27)
+    const crowns: number[] = []
+    const crosses: number[] = []
+    let hint = findHint(puzzle, crowns, crosses)
+    while (hint.kind === 'deduction' && hint.pattern !== 'touchPair') {
+      crosses.push(...hint.eliminate)
+      if (hint.place !== undefined) crowns.push(hint.place)
+      hint = findHint(puzzle, crowns, crosses)
+    }
+    if (hint.kind !== 'deduction') throw new Error(`expected a deduction, got ${hint.kind}`)
+    const n = puzzle.size
+    expect(hint.eliminate).toEqual([2 * n + 4, 2 * n + 5])
+    expect(hint.message).toMatch(/^A crown on either marked cell/)
   })
 
   it('picks the forcing step with the shortest chain and explains it', () => {
@@ -50,7 +69,7 @@ describe('findHint', () => {
     const hint = findHint(puzzle, crowns, crosses)
     if (hint.kind !== 'deduction') throw new Error(`expected a deduction, got ${hint.kind}`)
     expect(hint.deduction.technique).toBe('forcing')
-    expect(hint.probe).toBe(4 * n + 4)
+    expect(hint.probes).toEqual([4 * n + 4])
     expect(hint.chain).toEqual([n + 3])
     expect(hint.message).toMatch(/column 6 with no room/)
   })

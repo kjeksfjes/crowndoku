@@ -224,16 +224,7 @@ function findNeighborhood(ctx: LogicContext, state: LogicState, visibleOnly: boo
     const own = ctx.cellUnits[cell]
     for (let u = 0; u < ctx.unitCells.length; u++) {
       if (!open[u].length || own.includes(u)) continue
-      let reach = 0
-      for (const c of open[u]) {
-        const units = ctx.cellUnits[c]
-        const r = touch.has(c) ? 0 : units[0] === own[0] || units[1] === own[1] ? 1 : units[2] === own[2] ? 2 : -1
-        if (r < 0) {
-          reach = -1
-          break
-        }
-        reach = Math.max(reach, r)
-      }
+      const reach = reachOver(ctx, own, touch, open[u])
       if (reach < 0) continue
       const size = open[u].length
       if (visibleOnly && isHidden(reach, size)) continue
@@ -249,6 +240,41 @@ function findNeighborhood(ctx: LogicContext, state: LogicState, visibleOnly: boo
     reach: REACHES[best.reach],
     hidden: isHidden(best.reach, best.size),
   }
+}
+
+/**
+ * How a crown reaches every one of `open` (an index into REACHES): only by
+ * touching, also by sharing a row or column, or also by sharing a region.
+ * -1 if some cell is out of its reach. `own`: the crown cell's units;
+ * `touch`: the cells around it.
+ */
+function reachOver(ctx: LogicContext, own: readonly number[], touch: ReadonlySet<number>, open: readonly number[]): number {
+  let reach = 0
+  for (const c of open) {
+    const units = ctx.cellUnits[c]
+    const r = touch.has(c) ? 0 : units[0] === own[0] || units[1] === own[1] ? 1 : units[2] === own[2] ? 2 : -1
+    if (r < 0) return -1
+    reach = Math.max(reach, r)
+  }
+  return reach
+}
+
+/**
+ * Every open cell outside `unit` whose crown would rule out all of the unit's
+ * open cells within `reach`: the cells a neighborhood step rules out together.
+ * The solver takes one at a time; a hint shows them all.
+ */
+export function wipeOutProbes(ctx: LogicContext, state: LogicState, unit: number, reach: Reach): number[] {
+  const open = openCells(ctx, state, unit)
+  const max = REACHES.indexOf(reach)
+  const out: number[] = []
+  for (let cell = 0; cell < ctx.size * ctx.size; cell++) {
+    const own = ctx.cellUnits[cell]
+    if (!state.cand[cell] || own.includes(unit)) continue
+    const r = reachOver(ctx, own, new Set(neighbors8(cell, ctx.size)), open)
+    if (r >= 0 && r <= max) out.push(cell)
+  }
+  return out
 }
 
 const isHidden = (reach: number, size: number) => reach === 2 || (reach === 1 && size > VISIBLE_LINE_CELLS)

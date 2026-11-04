@@ -1,5 +1,5 @@
 import type { Puzzle } from './types'
-import { createContext, createState, nextDeduction, placeCrown, unitIndex, unitKind, type Deduction, type LogicContext, type LogicState } from './logic'
+import { createContext, createState, nextDeduction, placeCrown, unitIndex, unitKind, wipeOutProbes, type Deduction, type LogicContext, type LogicState } from './logic'
 import { solutionCells } from './rules'
 
 /**
@@ -26,7 +26,8 @@ export type Hint =
       /** Cells the hint crosses out. */
       eliminate: number[]
       place?: number
-      probe?: number
+      /** Cells the reasoning imagines a crown on: every cell a neighborhood step rules out, or a forcing step's cell. */
+      probes?: number[]
       /** Crowns a forcing step's chain would place, in order (numbered on the board). */
       chain?: number[]
       message: string
@@ -99,7 +100,9 @@ function explain(ctx: LogicContext, d: Deduction): string {
           : d.reach === 'line'
             ? `would touch, or share a row or column with, every open cell in ${unit}`
             : `would rule out every open cell in ${unit}: some by touching or lining up with them, the rest because they share its region`
-      return `A crown on the marked cell ${why}. That leaves ${unit} no room for its crown, so the marked cell can be crossed out.`
+      const k = d.eliminate.length
+      const which = k === 1 ? 'the marked cell' : k === 2 ? 'either marked cell' : 'any of the marked cells'
+      return `A crown on ${which} ${why}. That leaves ${unit} no room for its crown, so the marked ${k === 1 ? 'cell' : 'cells'} can be crossed out.`
     }
     case 'hallSet': {
       const k = d.units.length
@@ -135,6 +138,7 @@ function explainForcing(ctx: LogicContext, d: Deduction): string {
 
 function patternOf(ctx: LogicContext, state: LogicState, d: Deduction): Pattern {
   const fromRegion = unitKind(ctx, d.units[0]) === 'region'
+  const open = (u: number) => ctx.unitCells[u].filter((c) => state.cand[c]).length
   switch (d.technique) {
     case 'single':
     case 'forcing':
@@ -143,11 +147,9 @@ function patternOf(ctx: LogicContext, state: LogicState, d: Deduction): Pattern 
       return fromRegion ? 'regionInLine' : 'lineInRegion'
     case 'hallSet':
       return fromRegion ? 'hallRegions' : 'hallLines'
-    case 'neighborhood': {
+    case 'neighborhood':
       if (d.reach !== 'touch') return 'reach'
-      const open = ctx.unitCells[d.units[0]].filter((c) => state.cand[c]).length
-      return open === 2 ? 'touchPair' : 'touchMany'
-    }
+      return open(d.units[0]) === 2 ? 'touchPair' : 'touchMany'
   }
 }
 
@@ -162,47 +164,68 @@ const capitalize = (s: string) => s[0].toUpperCase() + s.slice(1)
  * the easiest deduction. Only if it is stuck is a solution cell revealed.
  */
 export function findHint(puzzle: Puzzle, crowns: readonly number[], crosses: readonly number[]): Hint {
-  const ctx = createContext(puzzle)
-  const answer = solutionCells(puzzle.solution, puzzle.size)
-  const answerSet = new Set(answer)
-
-  const wrong = crosses.find((c) => answerSet.has(c))
-  if (wrong !== undefined) {
-    const row = Math.floor(wrong / puzzle.size)
-    return {
-      kind: 'mistake',
-      focus: ctx.unitCells[row],
-      message: `One of your crosses in row ${row + 1} is covering the spot where a crown belongs. Take another look at that row.`,
-    }
-  }
-
-  const state = createState(ctx)
-  for (const c of crowns) placeCrown(ctx, state, c)
-  for (const c of crosses) state.cand[c] = 0
-
+  const board = readBoard(puzzle, crowns, crosses)
+  if ('mistake' in board) return board.mistake
+  const { ctx, state } = board
   const d = nextDeduction(ctx, state)
-  if (d) {
-    const focus = [...new Set(d.units.flatMap((u) => ctx.unitCells[u]))]
-    return {
-      kind: 'deduction',
-      deduction: d,
-      pattern: patternOf(ctx, state, d),
-      focus,
-      eliminate: d.eliminate,
-      place: d.place,
-      probe: d.probe,
-      chain: d.chain?.flatMap((s) => (s.place === undefined ? [] : [s.place])),
-      message: explain(ctx, d),
-      nudge: nudgeFor(ctx, d),
-    }
-  }
+  if (d) return deductionHint(ctx, state, d)
 
   const crownRows = new Set(crowns.map((c) => Math.floor(c / puzzle.size)))
-  const place = answer.find((_, row) => !crownRows.has(row))!
+  const place = solutionCells(puzzle.solution, puzzle.size).find((_, row) => !crownRows.has(row))!
   return {
     kind: 'reveal',
     place,
     focus: [place],
     message: 'No simple step stands out from here, so here is a crown to get you moving again.',
+  }
+}
+
+export type DeductionHint = Extract<Hint, { kind: 'deduction' }>
+
+/**
+ * The solver's view of the player's board: correct crowns and the player's
+ * crosses. A cross on a crown's cell would poison every deduction, so that
+ * comes back as a mistake hint instead (by row, without revealing the cell).
+ */
+function readBoard(
+  puzzle: Puzzle,
+  crowns: readonly number[],
+  crosses: readonly number[],
+): { ctx: LogicContext; state: LogicState } | { mistake: Hint } {
+  const ctx = createContext(puzzle)
+  const answerSet = new Set(solutionCells(puzzle.solution, puzzle.size))
+  const wrong = crosses.find((c) => answerSet.has(c))
+  if (wrong !== undefined) {
+    const row = Math.floor(wrong / puzzle.size)
+    return {
+      mistake: {
+        kind: 'mistake',
+        focus: ctx.unitCells[row],
+        message: `One of your crosses in row ${row + 1} is covering the spot where a crown belongs. Take another look at that row.`,
+      },
+    }
+  }
+  const state = createState(ctx)
+  for (const c of crowns) placeCrown(ctx, state, c)
+  for (const c of crosses) state.cand[c] = 0
+  return { ctx, state }
+}
+
+function deductionHint(ctx: LogicContext, state: LogicState, step: Deduction): DeductionHint {
+  // The solver rules out one neighborhood cell at a time; the player is shown
+  // every cell that wipes out the same unit the same way (both cells touching
+  // a pair, say), since the reasoning covers them all.
+  const d = step.technique === 'neighborhood' ? { ...step, eliminate: wipeOutProbes(ctx, state, step.units[0], step.reach!) } : step
+  return {
+    kind: 'deduction',
+    deduction: d,
+    pattern: patternOf(ctx, state, d),
+    focus: [...new Set(d.units.flatMap((u) => ctx.unitCells[u]))],
+    eliminate: d.eliminate,
+    place: d.place,
+    probes: d.technique === 'neighborhood' ? d.eliminate : d.probe !== undefined ? [d.probe] : undefined,
+    chain: d.chain?.flatMap((s) => (s.place === undefined ? [] : [s.place])),
+    message: explain(ctx, d),
+    nudge: nudgeFor(ctx, d),
   }
 }
