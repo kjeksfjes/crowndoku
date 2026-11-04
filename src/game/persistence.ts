@@ -17,6 +17,8 @@ import { CROSS, CROWN, HISTORY_LIMIT, MISS, type HistoryMark, type Mark, type Se
 const STORAGE_KEY = 'crowndoku:save'
 /** Session flag: clear the save on the next load (see requestReset). */
 const RESET_KEY = 'crowndoku:reset'
+/** A save brought from elsewhere (Paste progress), taken in as the next page starts. */
+const IMPORT_KEY = 'crowndoku:import'
 const SAVE_VERSION = 1
 
 /** Follow the device's light or dark appearance, or pin one. */
@@ -119,9 +121,11 @@ export interface SaveData {
    */
   endless: { active: EndlessActive[]; unlocked: EndlessTier[]; seen: EndlessTier[]; stats: Partial<Record<EndlessTier, EndlessStats>> }
   /**
-   * One-time tips already given: the patterns introduced so far, and
-   * whether auto-cross has been suggested. Null in a save from before tips,
-   * so the store can tell an existing player from a new one.
+   * One-time tips already given: the patterns introduced so far, whether
+   * auto-cross has been suggested, whether adding the game to the home screen
+   * has been suggested, and whether an installed app has offered to bring
+   * progress over. Null in a save from before tips, so the store can tell an
+   * existing player from a new one.
    */
   tips: Tips | null
 }
@@ -129,6 +133,8 @@ export interface SaveData {
 export interface Tips {
   patterns: Pattern[]
   autoCross: boolean
+  install: boolean
+  transfer: boolean
 }
 
 /** Kinds are stored by index, so retired slots stay reserved (null). */
@@ -215,7 +221,7 @@ function parseTips(raw: unknown): Tips | null {
   const known = <T extends string>(list: unknown, valid: readonly T[]): T[] =>
     Array.isArray(list) ? [...new Set(list.filter((x): x is T => valid.includes(x as T)))] : []
   const patterns = Array.isArray(raw.patterns) ? known(raw.patterns, TIP_PATTERNS) : patternsFromTechniques(known(raw.techniques, TECHNIQUES))
-  return { patterns, autoCross: raw.autoCross === true }
+  return { patterns, autoCross: raw.autoCross === true, install: raw.install === true, transfer: raw.transfer === true }
 }
 
 export function parseSave(json: string | null): SaveData {
@@ -249,6 +255,11 @@ export function loadSave(): SaveData {
       sessionStorage.removeItem(RESET_KEY)
       localStorage.removeItem(STORAGE_KEY)
     }
+    const incoming = sessionStorage.getItem(IMPORT_KEY)
+    if (incoming) {
+      sessionStorage.removeItem(IMPORT_KEY)
+      localStorage.setItem(STORAGE_KEY, incoming)
+    }
     json = localStorage.getItem(STORAGE_KEY)
   } catch (e) {
     console.warn('Local storage unavailable; progress will not be kept.', e)
@@ -269,6 +280,27 @@ export function requestReset() {
     console.warn('Could not reset saved progress.', e)
   }
 }
+
+/**
+ * Replaces the save with `data` on the next load, so reload right after; the
+ * same way as requestReset, so this page's save on unload can't undo it.
+ */
+export function requestImport(data: SaveData) {
+  sessionStorage.setItem(IMPORT_KEY, JSON.stringify(data))
+}
+
+/** The stored save as it stands, unparsed (null when there is none or storage is unavailable). */
+export function storedSaveJson(): string | null {
+  try {
+    return localStorage.getItem(STORAGE_KEY)
+  } catch {
+    return null
+  }
+}
+
+/** A save with nothing played in it yet: a new player's, or a freshly installed app's. */
+export const isFreshSave = (data: SaveData) =>
+  data.level === 1 && !data.completed.length && !data.daily.completed.length && !Object.keys(data.endless.stats).length
 
 export function writeSave(data: SaveData) {
   try {

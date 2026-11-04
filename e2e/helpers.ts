@@ -19,7 +19,7 @@ export async function openGame(page: Page, opts: { autoEliminate?: boolean } = {
       if (!localStorage.getItem(key)) {
         // Tips already given, so no tip card covers the controls mid-test.
         const patterns = ['regionInLine', 'lineInRegion', 'touchPair', 'touchMany', 'reach', 'hallRegions', 'hallLines', 'forcing']
-        const tips = { patterns, autoCross: true }
+        const tips = { patterns, autoCross: true, install: true }
         localStorage.setItem(key, JSON.stringify({ v: 1, settings: { seenIntro: true, autoEliminate: auto, sound: false }, tips }))
       }
     },

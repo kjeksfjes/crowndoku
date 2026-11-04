@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { ref } from 'vue'
 import { actions, HAND_CROSSES_FOR_TIP, useGame } from '../game/store'
+import { copyText } from '../ui/clipboard'
 import { PATTERN_FIRST_LEVEL, PATTERN_NAMES, PATTERN_TIPS, TIP_PATTERNS } from '../game/tips'
 
 /** Test mode's tools in Settings; the level stepper and instant solves sit on the board (TestBar). */
@@ -28,15 +29,11 @@ const manual = ref<string | null>(null)
 
 async function copyReport() {
   const text = actions.bugReport()
-  try {
-    await navigator.clipboard.writeText(text)
+  if (await copyText(text)) {
     copied.value = true
     manual.value = null
     setTimeout(() => (copied.value = false), 2000)
-  } catch (e) {
-    console.warn('Clipboard unavailable; showing the report to copy by hand.', e)
-    manual.value = text
-  }
+  } else manual.value = text
 }
 
 function resetOneTime() {

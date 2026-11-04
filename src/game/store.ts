@@ -7,9 +7,11 @@ import { GameSession, CROSS, CROWN, EMPTY, MISS } from './session'
 import {
   encodeHistory,
   encodeMarks,
+  isFreshSave,
   loadSave,
   restoreSession,
   writeSave,
+  requestImport,
   requestReset,
   type ActiveSave,
   type CompletedLevel,
@@ -18,6 +20,7 @@ import {
   type EndlessActive,
   type SaveData,
   type Settings,
+  type Tips,
 } from './persistence'
 import { sound, type SoundName } from './audio'
 import { armSwitchTap, hapticsSupported, switchHapticsSupported, vibrate } from './haptics'
@@ -33,7 +36,9 @@ import { dailyPuzzle, dateKey } from './daily'
 import { ENDLESS_SIZES, ENDLESS_TIERS, endlessPuzzle, randomSeed, unlockLevel, unlockedTiers, type EndlessTier } from './endless'
 import { walkthroughStep } from './walkthrough'
 import { inputWords } from '../ui/inputWords'
-import type { Tips } from './persistence'
+import { copyText, readText } from '../ui/clipboard'
+import { adoptProgressFromUrl, progressCode, saveFromCode, setProgressInUrl } from './transfer'
+import { canPromptInstall, installable, installed, isIos, promptInstall } from './install'
 import { PATTERN_TECHNIQUE, PATTERN_TIPS, patternsFromTechniques, TIP_PATTERNS } from './tips'
 
 /**
@@ -46,6 +51,8 @@ export type Status = 'loading' | 'playing' | 'complete' | 'error'
 /** How long a wrong crown shows as a red X before settling into a normal cross. */
 const ERROR_FLASH_MS = 900
 
+// An installed app opened from a link carrying progress takes it in first.
+adoptProgressFromUrl(installed)
 const saved = loadSave()
 
 export const settings = reactive<Settings>({ ...saved.settings })
@@ -93,8 +100,13 @@ const TECHNIQUE_TIERS: [Technique, EndlessTier][] = [
 const tips = reactive<Tips>(
   saved.tips ??
     (saved.level === 1 && saved.completed.length === 0
-      ? { patterns: [], autoCross: false }
-      : { patterns: patternsFromTechniques(TECHNIQUE_TIERS.filter(([, d]) => saved.level > unlockLevel(d)).map(([t]) => t)), autoCross: true }),
+      ? { patterns: [], autoCross: false, install: false, transfer: false }
+      : {
+          patterns: patternsFromTechniques(TECHNIQUE_TIERS.filter(([, d]) => saved.level > unlockLevel(d)).map(([t]) => t)),
+          autoCross: true,
+          install: false,
+          transfer: false,
+        }),
 )
 /** The next puzzle per tier, picked ahead so it can be generated in the background. */
 const nextEndless = new Map<EndlessTier, CustomPuzzle>()
@@ -212,7 +224,12 @@ function persist() {
   if (tier && status.value === 'playing' && session.value) {
     endlessProgress.active = [...endlessProgress.active.filter((a) => a.tier !== tier), endlessSave(tier, session.value)]
   }
-  writeSave({
+  writeSave(saveData())
+}
+
+/** Everything the save holds, as it stands. */
+function saveData(): SaveData {
+  return {
     v: 1,
     settings: { ...settings },
     level: progress.level,
@@ -220,8 +237,8 @@ function persist() {
     active: activeSave(),
     daily: { completed: dailyProgress.completed, active: dailyProgress.active },
     endless: { active: endlessProgress.active, unlocked: endlessProgress.unlocked, seen: endlessProgress.seen, stats: endlessProgress.stats },
-    tips: { patterns: tips.patterns, autoCross: tips.autoCross },
-  })
+    tips: { patterns: tips.patterns, autoCross: tips.autoCross, install: tips.install, transfer: tips.transfer },
+  }
 }
 
 watch(settings, () => {
@@ -900,6 +917,38 @@ export const actions = {
     scheduleTips()
   },
 
+  /**
+   * The player's progress as a code, for Paste progress elsewhere, and
+   * whether it made it onto the clipboard (if not, it's shown to copy by hand).
+   */
+  async copyProgress(): Promise<{ code: string; copied: boolean }> {
+    persist()
+    const code = progressCode(saveData())
+    return { code, copied: await copyText(code) }
+  },
+
+  /**
+   * Replaces the progress here with a code, pasted into a field or read from
+   * the clipboard, and reloads. Asks first when there is progress here to lose.
+   */
+  async pasteProgress(pasted?: string): Promise<'pasted' | 'not a code' | 'kept' | 'no clipboard'> {
+    const text = pasted ?? (await readText())
+    if (text === null) {
+      transferProblem.value = "This page can't read the clipboard. Open Settings, and under Move progress paste the code into the field."
+      return 'no clipboard'
+    }
+    const data = saveFromCode(text)
+    if (!data) {
+      transferProblem.value = "That isn't a progress code. In Safari, tap Copy progress in Settings again, then try once more."
+      return 'not a code'
+    }
+    if (!isFreshSave(saveData()) && !confirm('Replace your progress here with the pasted progress?')) return 'kept'
+    resetting = true
+    requestImport({ ...data, tips: data.tips && { ...data.tips, transfer: true } })
+    location.reload()
+    return 'pasted'
+  },
+
   /** Test mode: what a bug report needs, as plain text. */
   bugReport(): string {
     return bugReport()
@@ -1030,6 +1079,28 @@ function endWalkthrough() {
   guidedReplay.value = false
 }
 
+/** A failed paste, shown on the transfer card until the next try. */
+const transferProblem = ref<string | null>(null)
+
+/**
+ * A freshly installed app on an iPhone starts with storage of its own, so it
+ * offers to bring the browser's progress over before anything else.
+ */
+const transferCard = computed<Card | null>(() => {
+  if (!installed || !isIos || tips.transfer) return null
+  if (progress.level !== 1 || progress.completed.length || dailyProgress.completed.length || Object.keys(endlessProgress.stats).length) return null
+  return {
+    id: 'transfer',
+    message:
+      transferProblem.value ??
+      'Played Crowndoku in Safari before? Open it there, go to Settings and tap Copy progress, then come back here and tap Paste progress.',
+    actions: [
+      { label: 'New game', run: () => ((tips.transfer = true), persist()) },
+      { label: 'Paste progress', primary: true, run: () => void actions.pasteProgress() },
+    ],
+  }
+})
+
 const guideCard = computed<Card | null>(() => {
   const g = guide.value
   if (!g) return null
@@ -1069,8 +1140,47 @@ function scheduleTips() {
 function showDueTip() {
   const s = playable()
   if (!s || hint.value || guide.value || tip.value) return
-  tip.value = patternTip(s) ?? autoCrossTip(s)
+  tip.value = patternTip(s) ?? installTip(s) ?? autoCrossTip(s)
 }
+
+/**
+ * Adding the game to the home screen, suggested once in a phone browser, on
+ * an untouched board after the first solve. On an iPhone it takes the Share
+ * menu; while the card is open the address carries the player's progress, so
+ * the app added from it can take it in (it has storage of its own).
+ */
+function installTip(s: GameSession): Card | null {
+  if (tips.install || !installable.value || !progress.completed.length) return null
+  if (s.state.history.length || s.crownCount() || s.state.mistakes) return null
+  const answered = () => {
+    tips.install = true
+    persist()
+  }
+  if (canPromptInstall.value) {
+    return {
+      id: 'install',
+      message: 'Tip: install Crowndoku to play it full screen, straight from your home screen.',
+      actions: [
+        { label: 'Not now', run: () => (answered(), dismissTip()) },
+        { label: 'Install', primary: true, run: () => (answered(), dismissTip(), void promptInstall()) },
+      ],
+    }
+  }
+  return {
+    id: 'install',
+    message: "Tip: play full screen by adding Crowndoku to your Home Screen. In Safari's menu, tap Share, then Add to Home Screen.",
+    actions: [
+      { label: 'Not now', run: () => (answered(), dismissTip()) },
+      { label: 'Done', primary: true, run: () => (answered(), dismissTip()) },
+    ],
+  }
+}
+
+// The install card's address carries the progress, for the app added from it.
+watch(tip, (now, before) => {
+  if (now?.id === 'install' && isIos) setProgressInUrl(progressCode(saveData()))
+  else if (before?.id === 'install') setProgressInUrl(null)
+})
 
 /** The tip for the pattern of the board's next step, the first time it comes up. */
 function patternTip(s: GameSession): Card | null {
@@ -1195,7 +1305,7 @@ export function useGame() {
     autoCross,
     guide,
     hintStage,
-    card: computed<Card | null>(() => guideCard.value ?? tip.value),
+    card: computed<Card | null>(() => transferCard.value ?? guideCard.value ?? tip.value),
     crownCount,
     canUndo,
     generation,

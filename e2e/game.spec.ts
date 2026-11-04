@@ -234,7 +234,7 @@ test.describe('tips', () => {
       if (sessionStorage.getItem('planted')) return
       sessionStorage.setItem('planted', '1')
       const completed = [{ level: 1, timeMs: 60000, mistakes: 0, hints: 0 }]
-      localStorage.setItem(key, JSON.stringify({ v: 1, level: 2, completed, settings: { seenIntro: true, sound: false }, tips: { patterns: [], autoCross: true } }))
+      localStorage.setItem(key, JSON.stringify({ v: 1, level: 2, completed, settings: { seenIntro: true, sound: false }, tips: { patterns: [], autoCross: true, install: true } }))
     }, STORAGE_KEY)
     await page.goto('/')
     const card = page.getByTestId('guide')
@@ -256,7 +256,7 @@ test.describe('tips', () => {
       if (sessionStorage.getItem('planted')) return
       sessionStorage.setItem('planted', '1')
       const completed = [{ level: 1, timeMs: 60000, mistakes: 0, hints: 0 }]
-      localStorage.setItem(key, JSON.stringify({ v: 1, level: 2, completed, settings: { seenIntro: true, sound: false }, tips: { patterns: [], autoCross: true } }))
+      localStorage.setItem(key, JSON.stringify({ v: 1, level: 2, completed, settings: { seenIntro: true, sound: false }, tips: { patterns: [], autoCross: true, install: true } }))
     }, STORAGE_KEY)
     await page.goto('/')
     const card = page.getByTestId('guide')
@@ -276,7 +276,7 @@ test.describe('tips', () => {
       if (sessionStorage.getItem('planted')) return
       sessionStorage.setItem('planted', '1')
       const completed = [{ level: 1, timeMs: 60000, mistakes: 0, hints: 0 }]
-      localStorage.setItem(key, JSON.stringify({ v: 1, level: 2, completed, settings: { seenIntro: true, sound: false }, tips: { patterns: [], autoCross: true } }))
+      localStorage.setItem(key, JSON.stringify({ v: 1, level: 2, completed, settings: { seenIntro: true, sound: false }, tips: { patterns: [], autoCross: true, install: true } }))
     }, STORAGE_KEY)
     await page.goto('/')
     const card = page.getByTestId('guide')
@@ -592,5 +592,93 @@ test.describe('test mode', () => {
     await page.getByTestId('tip-step-touchPair').click()
     await expect(page.getByTestId('level')).toHaveText('27')
     await expect(page.getByTestId('guide')).toContainText('only two open cells left')
+  })
+})
+
+test.describe('home screen app', () => {
+  /** The page's clipboard (the e2e types have no DOM). */
+  type Clip = { clipboard: { writeText(text: string): Promise<void>; readText(): Promise<string> } }
+  /** A progress code for a player on `level` with the levels before it solved, as the app writes it. */
+  const codeFor = (level: number) => {
+    const completed = Array.from({ length: level - 1 }, (_, i) => ({ level: i + 1, timeMs: 60000, mistakes: 0, hints: 0 }))
+    const json = JSON.stringify({ v: 1, level, completed, settings: { seenIntro: true, sound: false } })
+    return 'CROWNDOKU1:' + Buffer.from(json, 'utf8').toString('base64url')
+  }
+  /** Runs the page as an installed app on an iPhone, with empty storage of its own. */
+  const asInstalledIphone = async (page: import('@playwright/test').Page) => {
+    await page.addInitScript(() => {
+      Object.defineProperty(navigator, 'standalone', { value: true })
+      Object.defineProperty(navigator, 'userAgent', { value: 'Mozilla/5.0 (iPhone; CPU iPhone OS 26_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/26.0 Mobile/15E148 Safari/604.1' })
+    })
+  }
+
+  test('progress moves by code: copied in one place, pasted in another', async ({ page, context }) => {
+    test.skip(test.info().project.name !== 'desktop-chrome', 'clipboard permissions')
+    await context.grantPermissions(['clipboard-read', 'clipboard-write'])
+    await page.addInitScript((code) => (navigator as unknown as Clip).clipboard.writeText(code), codeFor(7))
+    await openGame(page)
+    await expect(page.getByTestId('level')).toHaveText('1')
+    await page.getByRole('button', { name: 'Settings' }).click()
+    await page.getByTestId('paste-progress').click()
+    await page.locator('.cell').first().waitFor()
+    await expect(page.getByTestId('level')).toHaveText('7')
+    // Copying gives a code for this progress back.
+    await page.evaluate(() => (navigator as unknown as Clip).clipboard.writeText(''))
+    await page.getByRole('button', { name: 'Settings' }).click()
+    await page.getByTestId('copy-progress').click()
+    const code = await page.evaluate(() => (navigator as unknown as Clip).clipboard.readText())
+    expect(JSON.parse(Buffer.from(code.replace('CROWNDOKU1:', ''), 'base64url').toString('utf8')).level).toBe(7)
+  })
+
+  test('iPhone Safari suggests the home screen once, with the progress in the address meanwhile', async ({ page }) => {
+    test.skip(test.info().project.name !== 'mobile-chrome', 'a touch screen')
+    await page.addInitScript(() => {
+      Object.defineProperty(navigator, 'userAgent', { value: 'Mozilla/5.0 (iPhone; CPU iPhone OS 26_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/26.0 Mobile/15E148 Safari/604.1' })
+    })
+    await page.addInitScript((key) => {
+      if (sessionStorage.getItem('planted')) return
+      sessionStorage.setItem('planted', '1')
+      const patterns = ['regionInLine', 'lineInRegion', 'touchPair', 'touchMany', 'reach', 'hallRegions', 'hallLines', 'forcing']
+      const completed = [{ level: 1, timeMs: 60000, mistakes: 0, hints: 0 }]
+      const tips = { patterns, autoCross: true, install: false, transfer: false }
+      localStorage.setItem(key, JSON.stringify({ v: 1, level: 2, completed, settings: { seenIntro: true, sound: false }, tips }))
+    }, STORAGE_KEY)
+    await page.goto('/')
+    const card = page.getByTestId('guide')
+    await expect(card).toContainText('Add to Home Screen')
+    expect(new URL(page.url()).searchParams.get('progress')).toMatch(/^CROWNDOKU1:/)
+    await card.getByRole('button', { name: 'Not now' }).click()
+    await expect(card).toHaveCount(0)
+    expect(new URL(page.url()).search).toBe('')
+  })
+
+  test('without a Clipboard API (an http page), copying still works and a code can be pasted into a field', async ({ page }) => {
+    await page.addInitScript(() => Object.defineProperty(navigator, 'clipboard', { value: undefined }))
+    await openGame(page)
+    await page.getByRole('button', { name: 'Settings' }).click()
+    await page.getByTestId('copy-progress').click()
+    await expect(page.getByText(/Copied|Select the code below/)).toBeVisible()
+    await page.getByTestId('paste-progress').click()
+    await page.getByTestId('paste-field').fill(codeFor(5))
+    await page.getByRole('button', { name: 'Use code' }).click()
+    await page.locator('.cell').first().waitFor()
+    await expect(page.getByTestId('level')).toHaveText('5')
+  })
+
+  test('an installed app opened from a link carrying progress takes it in', async ({ page }) => {
+    await asInstalledIphone(page)
+    await page.goto(`/?progress=${codeFor(9)}`)
+    await page.locator('.cell').first().waitFor()
+    await expect(page.getByTestId('level')).toHaveText('9')
+    expect(new URL(page.url()).search).toBe('')
+  })
+
+  test('a fresh installed app offers to bring progress over before the walkthrough', async ({ page }) => {
+    await asInstalledIphone(page)
+    await page.goto('/')
+    const card = page.getByTestId('guide')
+    await expect(card).toContainText('Played Crowndoku in Safari before?')
+    await card.getByRole('button', { name: 'New game' }).click()
+    await expect(card).toContainText('Welcome')
   })
 })

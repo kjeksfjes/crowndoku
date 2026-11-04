@@ -6,6 +6,8 @@ import { THEME_PREFS } from '../game/persistence'
 import { hapticsSupported, switchHapticsSupported } from '../game/haptics'
 import { sound } from '../game/audio'
 import { testMode } from '../game/testMode'
+import { actions } from '../game/store'
+import { canPromptInstall, installable, promptInstall } from '../game/install'
 import TestPanel from './TestPanel.vue'
 
 const props = defineProps<{ open: boolean; puzzleId: string | null; solved: number }>()
@@ -33,6 +35,34 @@ function onTitleTap() {
   lastTap = now
   if (taps >= TITLE_TAPS) testSwitchShown.value = true
 }
+
+/** Feedback on the progress buttons, cleared after a moment. */
+const progressNote = ref<string | null>(null)
+let noteTimer: ReturnType<typeof setTimeout> | undefined
+function note(text: string) {
+  progressNote.value = text
+  clearTimeout(noteTimer)
+  noteTimer = setTimeout(() => (progressNote.value = null), 4000)
+}
+/** The code to copy by hand, where copying didn't work. */
+const manualCode = ref<string | null>(null)
+/** A field to paste a code into, where the clipboard can't be read. */
+const pasteField = ref(false)
+const pasted = ref('')
+
+async function copyProgress() {
+  const { code, copied } = await actions.copyProgress()
+  manualCode.value = copied ? null : code
+  note(copied ? 'Copied. Paste it with Paste in the other place.' : "Couldn't copy here. Select the code below and copy it.")
+}
+async function pasteProgress(text?: string) {
+  const result = await actions.pasteProgress(text)
+  if (result === 'no clipboard') {
+    pasteField.value = true
+    note('Paste the code into the field below.')
+  } else if (result === 'not a code') note("That isn't a progress code. Copy it again, then paste.")
+}
+const selectAll = (e: Event) => (e.target as HTMLTextAreaElement).select()
 
 /** A cross tock at the new volume, a tick after the setting has applied. */
 const previewVolume = () => setTimeout(() => sound.play('cross'))
@@ -121,6 +151,36 @@ function doReset() {
       </label>
     </div>
 
+    <h3 class="group-title">Progress</h3>
+    <div class="group">
+      <div v-if="installable" class="row">
+        <span class="row-text">
+          <span class="row-title">Play full screen</span>
+          <span class="row-sub">{{
+            canPromptInstall ? 'Install Crowndoku to play from your home screen.' : "Add Crowndoku to your Home Screen: in Safari's menu, tap Share, then Add to Home Screen."
+          }}</span>
+        </span>
+        <button v-if="canPromptInstall" type="button" class="btn btn-quiet small" @click="promptInstall()">Install</button>
+      </div>
+      <div class="row">
+        <span class="row-text">
+          <span class="row-title">Move progress</span>
+          <span class="row-sub" aria-live="polite">{{ progressNote ?? 'Copy your progress as a code, to paste in the home screen app or on another device.' }}</span>
+        </span>
+        <span class="confirm-actions">
+          <button type="button" class="btn btn-quiet small" data-testid="copy-progress" @click="copyProgress">Copy</button>
+          <button type="button" class="btn btn-quiet small" data-testid="paste-progress" @click="pasteProgress()">Paste</button>
+        </span>
+      </div>
+      <div v-if="manualCode" class="row code-row">
+        <textarea class="code" readonly rows="3" :value="manualCode" aria-label="Progress code" data-testid="progress-code" @focus="selectAll" />
+      </div>
+      <form v-if="pasteField" class="row code-row" @submit.prevent="pasteProgress(pasted)">
+        <textarea v-model="pasted" class="code" rows="3" placeholder="Paste your progress code here" aria-label="Progress code to paste" data-testid="paste-field" />
+        <button type="submit" class="btn btn-quiet small" :disabled="!pasted.trim()">Use code</button>
+      </form>
+    </div>
+
     <div class="group">
       <div v-if="!confirmReset" class="row">
         <span class="row-title">Clear crosses</span>
@@ -158,6 +218,25 @@ function doReset() {
 </template>
 
 <style scoped>
+.row.code-row {
+  flex-direction: column;
+  align-items: stretch;
+  gap: 8px;
+}
+.row.code-row .btn {
+  align-self: flex-end;
+}
+.code {
+  width: 100%;
+  font: 0.72rem/1.4 ui-monospace, 'SF Mono', Menlo, monospace;
+  color: var(--ink);
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  padding: 8px;
+  resize: none;
+  word-break: break-all;
+}
 .group {
   background: var(--bg);
   border-radius: 18px;
