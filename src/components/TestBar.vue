@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ref, watch } from 'vue'
+import { computed, ref, watch } from 'vue'
 import CrownIcon from './CrownIcon.vue'
 import { actions, useGame } from '../game/store'
 
@@ -9,15 +9,17 @@ import { actions, useGame } from '../game/store'
  * for 3, 2 or 1 crowns.
  */
 const game = useGame()
-const level = ref(game.progressLevel.value)
-watch(game.progressLevel, (n) => (level.value = n))
+/** The level on the board (a replay's too); the progression's while on a daily, endless or custom puzzle. */
+const shown = computed(() => (game.daily.value || game.endless.value || game.sandbox.value ? game.progressLevel.value : game.level.value))
+const level = ref(shown.value)
+watch(shown, (n) => (level.value = n))
 
 function go(n: number) {
   if (!Number.isInteger(n) || n < 1) {
-    level.value = game.progressLevel.value
+    level.value = shown.value
     return
   }
-  actions.jumpToLevel(n)
+  void actions.jumpToLevel(n)
 }
 
 const CROWNS = [3, 2, 1] as const
@@ -26,11 +28,11 @@ const CROWNS = [3, 2, 1] as const
 <template>
   <div class="test-bar" role="toolbar" aria-label="Test tools" data-testid="test-bar">
     <span class="group">
-      <button type="button" class="step" aria-label="Previous level" :disabled="game.progressLevel.value <= 1" @click="go(game.progressLevel.value - 1)">‹</button>
+      <button type="button" class="step" aria-label="Previous level" :disabled="shown <= 1" @click="go(shown - 1)">‹</button>
       <form @submit.prevent="go(level)">
         <input v-model.number="level" type="number" min="1" inputmode="numeric" aria-label="Level" data-testid="test-level" @change="go(level)" />
       </form>
-      <button type="button" class="step" aria-label="Next level" @click="go(game.progressLevel.value + 1)">›</button>
+      <button type="button" class="step" aria-label="Next level" @click="go(shown + 1)">›</button>
       <button type="button" class="step restart" aria-label="Restart level" :disabled="game.status.value !== 'playing'" @click="actions.restartLevel()">↺</button>
     </span>
     <span class="group">
@@ -73,6 +75,12 @@ const CROWNS = [3, 2, 1] as const
   font-weight: 700;
   color: var(--ink-soft);
 }
+/* The narrowest phones: the crown buttons speak for themselves. */
+@media (max-width: 409px) {
+  .label {
+    display: none;
+  }
+}
 button {
   appearance: none;
   border: 0;
@@ -107,8 +115,9 @@ button:disabled {
   height: 16px;
 }
 input {
-  width: 2.9em;
+  width: 3.6em;
   height: 30px;
+  padding: 0 2px;
   font: inherit;
   font-weight: 700;
   text-align: center;

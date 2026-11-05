@@ -575,6 +575,15 @@ test.describe('test mode', () => {
     await expect(page.locator('.cell svg.cross, .cell .crown-icon')).toHaveCount(0)
     await bar.getByRole('button', { name: 'Solve for 2 crowns' }).click()
     await expect(page.getByTestId('earned-rating')).toHaveAttribute('aria-label', '2 of 3 crowns')
+
+    // The field follows the board however it changes: Next level, then a replay from the levels sheet.
+    const solved = unlockLevel('medium') + 1
+    await page.getByTestId('next-level').click()
+    await expect(bar.getByTestId('test-level')).toHaveValue(String(solved + 1))
+    await page.getByRole('button', { name: /^Levels/ }).click()
+    await page.getByRole('button', { name: new RegExp(`^Level ${solved},`) }).click()
+    await expect(page.getByTestId('level')).toHaveText(String(solved))
+    await expect(bar.getByTestId('test-level')).toHaveValue(String(solved))
   })
 
   test("the tip overview opens a tip's first level at the step that needs it", async ({ page }) => {
