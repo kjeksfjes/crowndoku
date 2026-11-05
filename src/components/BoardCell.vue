@@ -22,6 +22,8 @@ const props = defineProps<{
   label: string
   /** When this cell's crown hops in the win sequence (ms). */
   waveAt: number
+  /** When this cell's region starts to merge in the win sequence (ms); its crosses fade just before. */
+  mergeAt: number
   /** Sides on a region border (or the board edge): 1 top, 2 right, 4 bottom, 8 left. */
   edges: number
   /** Corners where the region turns inward: 1 top-left, 2 top-right, 4 bottom-right, 8 bottom-left. */
@@ -113,7 +115,7 @@ const sheenStyle = computed(() => {
     :tabindex="tabbable ? 0 : -1"
     :aria-label="label"
     :class="[`focus-${focus}`, { 'has-crown': mark === 'crown', 'is-crossed': mark === 'cross' || mark === 'auto' || mark === 'miss' }]"
-    :style="{ '--cell-color': color, '--wave-at': `${waveAt}ms` }"
+    :style="{ '--cell-color': color, '--wave-at': `${waveAt}ms`, '--merge-at': `${mergeAt}ms` }"
   >
     <span class="tile" :class="{ 'top-edge': edges & 1, trimmed: topTrims }" :style="tileStyle" aria-hidden="true">
       <span v-if="sheenKey" :key="sheenKey" class="sheen" :style="sheenStyle" />

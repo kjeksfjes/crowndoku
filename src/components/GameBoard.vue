@@ -7,7 +7,7 @@ import { CROSS, CROWN, MISS } from '../game/session'
 import { assignRegionColors, PALETTE, regionColor } from '../ui/palette'
 import { settings } from '../game/store'
 import { registerHapticSwitch, switchHapticsSupported } from '../game/haptics'
-import { FINALE_HOLD_MS, finale, finaleTimeline } from '../game/finale'
+import { FADE_MS, MERGE_MS, finale, finaleTimeline } from '../game/finale'
 
 const game = useGame()
 const { actions } = game
@@ -176,21 +176,32 @@ const pulseView = computed(() => {
 })
 
 /**
- * Win sequence: regions take their turn in crown order from the top row.
- * Each crown hops as the sheen sweeps across its region.
+ * Win sequence: regions take their turn in a wave from the top left, nearest
+ * centre first (ties by crown row). Each merges, then its crown hops as the
+ * sheen sweeps across it (finale.ts).
  */
 const finaleView = computed(() => {
   if (!complete.value) return null
   const { size: n, regions, solution } = puzzle.value
   const t = finaleTimeline(n)
+  const crowns = solution.map((c, r) => r * n + c)
+  const centre = (id: number) => {
+    const cells = regions.flatMap((r, cell) => (r === id ? [cell] : []))
+    return cells.reduce((sum, cell) => sum + Math.floor(cell / n) + (cell % n), 0) / cells.length
+  }
+  const order = crowns.map((crown) => ({ crown, id: regions[crown], at: centre(regions[crown]) })).sort((a, b) => a.at - b.at || a.crown - b.crown)
   const crownAt = new Map<number, number>()
   const sheenAt = new Map<number, number>()
-  solution.forEach((c, r) => {
-    const crown = r * n + c
-    crownAt.set(crown, t.regionAt(r))
-    regions.forEach((id, cell) => id === regions[crown] && sheenAt.set(cell, t.regionAt(r)))
+  const mergeAt = new Map<number, number>()
+  order.forEach(({ crown, id }, k) => {
+    crownAt.set(crown, t.regionAt(k))
+    regions.forEach((r, cell) => {
+      if (r !== id) return
+      sheenAt.set(cell, t.regionAt(k))
+      mergeAt.set(cell, t.mergeAt(k))
+    })
   })
-  return { crownAt, sheenAt }
+  return { crownAt, sheenAt, mergeAt }
 })
 
 function cellLabel(cell: number, mark: CellMark): string {
@@ -218,6 +229,7 @@ const cells = computed(() => {
       hintStep: hv?.steps.get(cell) ?? 0,
       label: cellLabel(cell, mark),
       waveAt: finaleView.value?.crownAt.get(cell) ?? 0,
+      mergeAt: finaleView.value?.mergeAt.get(cell) ?? 0,
       edges: edges.value[cell],
       innerCorners: innerCorners.value[cell],
       topTrims: topTrims.value[cell],
@@ -325,7 +337,7 @@ function onKeydown(e: KeyboardEvent) {
 </script>
 
 <template>
-  <div class="board" :class="{ spaced: settings.regionSpacing, 'is-complete': complete, 'finale-skip': complete && finale.skipped, 'has-hint': !!hintView }" :style="{ '--n': size, '--finale-hold': `${FINALE_HOLD_MS}ms` }">
+  <div class="board" :class="{ spaced: settings.regionSpacing, 'is-complete': complete, 'finale-skip': complete && finale.skipped, 'has-hint': !!hintView }" :style="{ '--n': size, '--merge-ms': `${MERGE_MS}ms`, '--fade-ms': `${FADE_MS}ms` }">
     <component :is="useSwitchHaptics ? 'label' : 'div'" class="haptic-surface">
       <input v-if="useSwitchHaptics" ref="hapticSwitch" class="haptic-switch" type="checkbox" switch tabindex="-1" aria-hidden="true" />
       <div
@@ -357,6 +369,7 @@ function onKeydown(e: KeyboardEvent) {
             :tabbable="item.cell === focusedCell"
             :label="item.label"
             :wave-at="item.waveAt"
+            :merge-at="item.mergeAt"
             :edges="item.edges"
             :inner-corners="item.innerCorners"
             :top-trims="item.topTrims"
@@ -450,19 +463,27 @@ function onKeydown(e: KeyboardEvent) {
 }
 /* Solved: each region merges into one solid shape, keeping the gaps between
    regions as they were. Tiles overlap by a pixel so no seam of board shows
-   through between them. */
-.board.is-complete {
+   through between them. Each cell merges on its region's turn (--merge-at,
+   finale.ts), so the values are set per cell, and the fillet radius, derived
+   from --merge, is worked out again there. */
+.board.is-complete :deep(.cell) {
   --seam-gap: -1px;
   --seam-radius: 0px;
   --inner-radius: 0px;
   --merge: 1;
-  /* Starts once the crosses have mostly faded, after the hold (finale.ts), which times the sheens after it. */
-  --merge-at: calc(var(--finale-hold) + 0.25s);
+  --fillet-r-exact: calc((var(--cell-radius) + 2 * var(--border-gap)) * var(--merge) * var(--merge));
+  --fillet-r: var(--fillet-r-exact);
+  --fillet-overlap: calc(var(--merge) * 1px);
   transition:
-    --seam-gap 0.8s var(--ease-in-out) var(--merge-at),
-    --seam-radius 0.8s var(--ease-in-out) var(--merge-at),
-    --inner-radius 0.8s var(--ease-in-out) var(--merge-at),
-    --merge 0.8s var(--ease-in-out) var(--merge-at);
+    --seam-gap var(--merge-ms) var(--ease-in-out) var(--merge-at),
+    --seam-radius var(--merge-ms) var(--ease-in-out) var(--merge-at),
+    --inner-radius var(--merge-ms) var(--ease-in-out) var(--merge-at),
+    --merge var(--merge-ms) var(--ease-in-out) var(--merge-at);
+}
+@supports (width: round(1.5px, 1px)) {
+  .board.is-complete :deep(.cell) {
+    --fillet-r: round(var(--fillet-r-exact), 1px);
+  }
 }
 .grid {
   position: relative;
@@ -495,18 +516,18 @@ function onKeydown(e: KeyboardEvent) {
   pointer-events: none;
 }
 
-/* Win sequence: marks clear, the region merges, and the crown hops on its turn. */
+/* Win sequence: on each region's turn its marks clear, it merges, and its crown hops. */
 .board.is-complete :deep(.cross) {
   opacity: 0;
   scale: 0.6;
   transition:
-    opacity 0.3s ease-in var(--finale-hold),
-    scale 0.3s ease-in var(--finale-hold);
+    opacity 0.2s ease-in calc(var(--merge-at) - var(--fade-ms)),
+    scale 0.2s ease-in calc(var(--merge-at) - var(--fade-ms));
 }
-/* Crossed tiles regain their full colour as the regions merge. */
+/* Crossed tiles regain their full colour as their region merges. */
 .board.is-complete :deep(.is-crossed .tile) {
   background-color: var(--cell-color);
-  transition: background-color 0.8s var(--ease-in-out) var(--merge-at);
+  transition: background-color var(--merge-ms) var(--ease-in-out) var(--merge-at);
 }
 /* Concave corners round off as the regions merge: the tile corner is cut back and the fillet fills in. */
 .board.is-complete :deep(.tile) {
@@ -543,6 +564,7 @@ function onKeydown(e: KeyboardEvent) {
   display: none;
 }
 .board.finale-skip,
+.board.finale-skip :deep(.cell),
 .board.finale-skip :deep(.cross),
 .board.finale-skip :deep(.tile),
 .board.finale-skip :deep(.is-crossed .tile) {

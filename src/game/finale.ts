@@ -6,20 +6,25 @@ import { sound } from './audio'
  * (the award) and the top bar (crowns leaving for the card).
  *
  * 0. A short hold, so the winning crown lands before anything moves.
- * 1. Crosses fade, then regions merge into solid shapes (GameBoard).
- * 2. Region by region, in crown order from the top row, a sheen spreads from
- *    the crown with a bell note; a chord follows the last one.
- * 3. The card rises and the crowns still at stake fly from the top bar into it.
+ * 1. Region by region, in a wave from the top left (GameBoard orders them):
+ *    its crosses fade, it merges into one solid shape, and as it settles a
+ *    sheen spreads from its crown with a bell note. A chord follows the last.
+ * 2. The card rises and the crowns still at stake fly from the top bar into it.
  *
  * Any tap or key skips to the end; reduced motion starts there. All times
  * are ms from the winning crown.
  */
 
-/** The hold before the board starts to resolve; GameBoard delays its transitions by it too. */
-export const FINALE_HOLD_MS = 100
-/** Once the merge (GameBoard: the hold plus 0.25 s, then 0.8 s) has mostly settled. */
-const REGIONS_AT_MS = FINALE_HOLD_MS + 900
-const REGION_STEP_MS = 110
+/** The hold before the board starts to resolve. */
+const FINALE_HOLD_MS = 100
+/** Between one region's turn and the next's. */
+const REGION_STEP_MS = 120
+/** A region's crosses fade just before it merges (GameBoard). */
+export const FADE_MS = 150
+/** How long a region takes to merge (GameBoard's transitions). */
+export const MERGE_MS = 450
+/** A region's sheen and note come as its merge settles. */
+const SHEEN_AFTER_MERGE_MS = 320
 const CHORD_GAP_MS = 120
 const CARD_GAP_MS = 250
 /** The card's rise (CompletionCard `rise`) has settled by then. */
@@ -30,12 +35,17 @@ export const FLIGHT_MS = 520
 const READY_AFTER_MS = 300
 
 export function finaleTimeline(regions: number) {
-  const regionAt = (k: number) => REGIONS_AT_MS + k * REGION_STEP_MS
+  /** When the k-th region's crosses start to fade. */
+  const fadeAt = (k: number) => FINALE_HOLD_MS + k * REGION_STEP_MS
+  /** When the k-th region starts to merge. */
+  const mergeAt = (k: number) => fadeAt(k) + FADE_MS
+  /** When the k-th region's sheen and note come (and its crown hops). */
+  const regionAt = (k: number) => mergeAt(k) + SHEEN_AFTER_MERGE_MS
   const chordAt = regionAt(regions - 1) + CHORD_GAP_MS
   const cardAt = chordAt + CARD_GAP_MS
   /** When the i-th crown leaves the top bar; it lands FLIGHT_MS later. */
   const awardAt = (i: number) => cardAt + CARD_SETTLE_MS + i * AWARD_STEP_MS
-  return { regionAt, chordAt, cardAt, readyAt: cardAt + READY_AFTER_MS, awardAt }
+  return { fadeAt, mergeAt, regionAt, chordAt, cardAt, readyAt: cardAt + READY_AFTER_MS, awardAt }
 }
 
 export const finale = reactive({
