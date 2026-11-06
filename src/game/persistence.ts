@@ -1,6 +1,7 @@
 import { TECHNIQUES } from '../engine/logic'
 import { DIFFICULTIES, type Difficulty, type Puzzle } from '../engine/types'
 import { isEndlessTier, type EndlessTier } from './endless'
+import { SOUND_PRESETS, type SoundPreset } from './audio'
 import { patternsFromTechniques, TIP_PATTERNS } from './tips'
 import type { Pattern } from '../engine/hints'
 import { CROSS, CROWN, HISTORY_LIMIT, MISS, type HistoryMark, type Mark, type SessionState, type Transaction, type TxKind } from './session'
@@ -28,6 +29,8 @@ export const THEME_PREFS: readonly ThemePref[] = ['system', 'light', 'dark']
 export interface Settings {
   theme: ThemePref
   sound: boolean
+  /** Which sound set plays (audio.ts). */
+  soundPreset: SoundPreset
   /** 0..1 */
   volume: number
   autoEliminate: boolean
@@ -42,6 +45,7 @@ export interface Settings {
 export const DEFAULT_SETTINGS: Settings = {
   theme: 'system',
   sound: true,
+  soundPreset: 'bubble',
   volume: 0.7,
   autoEliminate: false,
   haptics: true,
@@ -149,9 +153,11 @@ function parseSettings(raw: unknown): Settings {
   const bool = (k: keyof Settings) => (typeof s[k] === 'boolean' ? (s[k] as boolean) : (DEFAULT_SETTINGS[k] as boolean))
   const volume = typeof s.volume === 'number' && s.volume >= 0 && s.volume <= 1 ? s.volume : DEFAULT_SETTINGS.volume
   const theme = THEME_PREFS.find((t) => t === s.theme) ?? DEFAULT_SETTINGS.theme
+  const soundPreset = SOUND_PRESETS.find((p) => p === s.soundPreset) ?? DEFAULT_SETTINGS.soundPreset
   return {
     theme,
     sound: bool('sound'),
+    soundPreset,
     volume,
     autoEliminate: bool('autoEliminate'),
     haptics: bool('haptics'),

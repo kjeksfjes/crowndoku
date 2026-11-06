@@ -243,6 +243,7 @@ function saveData(): SaveData {
 
 watch(settings, () => {
   sound.enabled = settings.sound
+  sound.preset = settings.soundPreset
   sound.setVolume(settings.volume)
   persist()
 }, { immediate: true })

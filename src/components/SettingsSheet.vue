@@ -4,7 +4,7 @@ import SheetDialog from './SheetDialog.vue'
 import { settings } from '../game/store'
 import { THEME_PREFS } from '../game/persistence'
 import { hapticsSupported, switchHapticsSupported } from '../game/haptics'
-import { sound } from '../game/audio'
+import { SOUND_PRESETS, sound } from '../game/audio'
 import { testMode } from '../game/testMode'
 import { actions } from '../game/store'
 import { canPromptInstall, installable, promptInstall } from '../game/install'
@@ -15,6 +15,17 @@ const props = defineProps<{ open: boolean; puzzleId: string | null; solved: numb
 const emit = defineEmits<{ close: []; reset: []; howTo: [] }>()
 const confirmReset = ref(false)
 const THEME_LABELS = { system: 'Auto', light: 'Light', dark: 'Dark' }
+const SOUND_LABELS = { bubble: 'Bubble', felt: 'Felt' }
+const SOUND_DESCRIPTIONS = { bubble: 'Crisp checks and bubble pops.', felt: 'Soft wooden tocks and mallet notes.' }
+// A taste of the chosen set: a cross, lifting it, a crown. After the store has switched the engine.
+let previewTimers: ReturnType<typeof setTimeout>[] = []
+watch(
+  () => settings.soundPreset,
+  () => {
+    previewTimers.forEach(clearTimeout)
+    previewTimers = (['cross', 'erase', 'crown'] as const).map((name, i) => setTimeout(() => sound.play(name), i * 280))
+  },
+)
 // Vite replaces import.meta.env.DEV with false in production, so the panel isn't bundled.
 const DevPanel = import.meta.env.DEV ? defineAsyncComponent(() => import('./DevPanel.vue')) : null
 
@@ -97,6 +108,18 @@ function doReset() {
         </span>
         <input v-model="settings.sound" type="checkbox" role="switch" class="switch" />
       </label>
+      <div class="row" :class="{ muted: !settings.sound }" role="radiogroup" aria-labelledby="sound-set-title">
+        <span class="row-text">
+          <span id="sound-set-title" class="row-title">Sound set</span>
+          <span class="row-sub">{{ SOUND_DESCRIPTIONS[settings.soundPreset] }}</span>
+        </span>
+        <span class="segmented">
+          <label v-for="p in SOUND_PRESETS" :key="p" class="segment">
+            <input v-model="settings.soundPreset" type="radio" name="sound-set" :value="p" :disabled="!settings.sound" />
+            <span>{{ SOUND_LABELS[p] }}</span>
+          </label>
+        </span>
+      </div>
       <label class="row" :class="{ muted: !settings.sound }">
         <span class="row-title">Volume</span>
         <input
