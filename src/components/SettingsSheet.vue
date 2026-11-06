@@ -8,6 +8,7 @@ import { sound } from '../game/audio'
 import { testMode } from '../game/testMode'
 import { actions } from '../game/store'
 import { canPromptInstall, installable, promptInstall } from '../game/install'
+import { enterFullScreen, exitFullScreen, fullScreenActive, fullScreenOffered, fullScreenWay } from '../ui/fullScreen'
 import TestPanel from './TestPanel.vue'
 
 const props = defineProps<{ open: boolean; puzzleId: string | null; solved: number }>()
@@ -34,6 +35,12 @@ function onTitleTap() {
   taps = now - lastTap < TAP_GAP_MS ? taps + 1 : 1
   lastTap = now
   if (taps >= TITLE_TAPS) testSwitchShown.value = true
+}
+
+function goFullScreen() {
+  // Asked for straight away: the Fullscreen API only answers inside the tap.
+  enterFullScreen()
+  emit('close')
 }
 
 /** Feedback on the progress buttons, cleared after a moment. */
@@ -138,6 +145,20 @@ function doReset() {
           </label>
         </span>
       </div>
+      <div v-if="fullScreenOffered" class="row">
+        <span class="row-text">
+          <span class="row-title">Full screen</span>
+          <span class="row-sub">{{
+            fullScreenActive && fullScreenWay === 'swipe'
+              ? "To bring Safari's bars back, tap the address bar."
+              : fullScreenWay === 'swipe'
+                ? "Hide Safari's bars while you play, with one swipe up."
+                : "Hide the browser's bars while you play."
+          }}</span>
+        </span>
+        <button v-if="fullScreenActive && fullScreenWay === 'api'" type="button" class="btn btn-quiet small" @click="exitFullScreen()">Exit</button>
+        <button v-else-if="!fullScreenActive" type="button" class="btn btn-quiet small" data-testid="full-screen" @click="goFullScreen">Go</button>
+      </div>
     </div>
 
     <h3 class="group-title">Accessibility</h3>
@@ -155,7 +176,7 @@ function doReset() {
     <div class="group">
       <div v-if="installable" class="row">
         <span class="row-text">
-          <span class="row-title">Play full screen</span>
+          <span class="row-title">Home screen app</span>
           <span class="row-sub">{{
             canPromptInstall ? 'Install Crowndoku to play from your home screen.' : "Add Crowndoku to your Home Screen: in Safari's menu, tap Share, then Add to Home Screen."
           }}</span>

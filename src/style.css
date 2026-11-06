@@ -118,6 +118,42 @@ body {
   height: 100%;
 }
 
+/*
+ * Full screen on iPhone Safari (ui/fullScreen.ts): the page grows taller than
+ * the screen, so a swipe up scrolls it and Safari minimises its bars. The game
+ * sticks to the top of the screen.
+ * - Sticky, not fixed: with the bars minimised Safari hit-tests fixed
+ *   elements against a viewport that sits lower than the one it draws them
+ *   in, so taps would land below the finger.
+ * - Far more room than the bars need: near the end of the page Safari lets
+ *   the visible area run past the page's end, and the game, stuck inside the
+ *   page, would slide up off the top of the screen.
+ */
+html.swipe-full-screen,
+html.swipe-full-screen body {
+  height: auto;
+  overflow: visible;
+}
+html.swipe-full-screen body {
+  min-height: 300lvh;
+}
+/* The scroll is only there to make Safari tuck its bars, so no scroll indicator. */
+html.swipe-full-screen {
+  scrollbar-width: none;
+}
+html.swipe-full-screen::-webkit-scrollbar {
+  display: none;
+}
+html.swipe-full-screen #app {
+  position: sticky;
+  top: 0;
+  height: 100dvh;
+}
+/* Bars minimised: swipes no longer scroll, so they stay tucked away. Scrolling sheets still scroll. */
+html.bars-tucked body {
+  touch-action: none;
+}
+
 button {
   font: inherit;
   color: inherit;

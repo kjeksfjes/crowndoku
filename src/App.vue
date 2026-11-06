@@ -11,6 +11,7 @@ import HowToPlay from './components/HowToPlay.vue'
 import GuideCard from './components/GuideCard.vue'
 import LevelList from './components/LevelList.vue'
 import TestBar from './components/TestBar.vue'
+import FullScreenSwipe from './components/FullScreenSwipe.vue'
 import { testMode } from './game/testMode'
 import { useGame } from './game/store'
 import { levelConfig } from './engine/progression'
@@ -156,6 +157,7 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKeydown))
     @how-to="openHowTo"
   />
   <LevelList :open="levelsOpen" @close="levelsOpen = false" />
+  <FullScreenSwipe />
   <HowToPlay :open="howToOpen" @close="closeHowTo" @guided="playGuided" />
   <CompletionCard
     v-if="status === 'complete' && game.lastCompletion.value"

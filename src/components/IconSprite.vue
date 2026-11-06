@@ -28,6 +28,9 @@
         <circle cx="16" cy="38" r="1.4" fill="#fff3c9" opacity=".85" />
         <circle cx="32" cy="38" r="1.4" fill="#fff3c9" opacity=".85" />
       </symbol>
+      <symbol id="i-swipe-up" viewBox="0 0 24 24">
+        <path d="M12 20V5M6 11l6-6 6 6" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" />
+      </symbol>
       <symbol id="i-cross" viewBox="0 0 24 24">
         <path d="M7 7l10 10M17 7 7 17" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" />
       </symbol>

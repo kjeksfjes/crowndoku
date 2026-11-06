@@ -691,3 +691,32 @@ test.describe('home screen app', () => {
     await expect(card).toContainText('Welcome')
   })
 })
+
+test.describe('full screen', () => {
+  test.beforeEach(() => test.skip(test.info().project.name !== 'mobile-chrome', 'offered on touch screens'))
+
+  test('Android asks the browser for full screen', async ({ page }) => {
+    await openGame(page)
+    await page.getByRole('button', { name: 'Settings' }).click()
+    await page.getByTestId('full-screen').click()
+    // The e2e types have no DOM.
+    await expect.poll(() => page.evaluate(() => (globalThis as unknown as { document: { fullscreenElement: unknown } }).document.fullscreenElement !== null)).toBe(true)
+  })
+
+  test('iPhone Safari asks for a swipe up, and a tap cancels', async ({ page }) => {
+    await page.addInitScript(() => {
+      Object.defineProperty(navigator, 'userAgent', { value: 'Mozilla/5.0 (iPhone; CPU iPhone OS 26_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/26.0 Mobile/15E148 Safari/604.1' })
+      // Safari on iPhone has no Fullscreen API for pages.
+      Object.defineProperty((globalThis as unknown as { document: object }).document, 'fullscreenEnabled', { value: false })
+    })
+    await openGame(page)
+    await page.getByRole('button', { name: 'Settings' }).click()
+    await page.getByTestId('full-screen').click()
+    const overlay = page.getByTestId('full-screen-swipe')
+    await expect(overlay).toContainText('Swipe up for full screen')
+    await expect(page.locator('html')).toHaveClass(/swipe-full-screen/)
+    await overlay.click()
+    await expect(overlay).toHaveCount(0)
+    await expect(page.locator('html')).not.toHaveClass(/swipe-full-screen/)
+  })
+})

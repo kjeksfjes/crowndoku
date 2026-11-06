@@ -276,7 +276,9 @@ onBeforeUnmount(() => {
 
 <style scoped>
 .overlay {
-  position: fixed;
+  /* Absolute, not fixed: covers #app, which in iPhone Safari's full screen is
+     the visible part of the page (style.css), where fixed layers take taps off target. */
+  position: absolute;
   inset: 0;
   z-index: 20;
   display: grid;
