@@ -53,8 +53,9 @@ export const awaitingSwipe = computed(() => swipe.value === 'waiting')
 /** Full screen now: in the API's full screen, or with the browser's bars tucked away. */
 export const fullScreenActive = computed(() => apiActive.value || swipe.value === 'tucked')
 
-/** The window's height when the overlay opened, with the bars out. */
+/** The window's size when the overlay opened, with the bars out. */
 let barsOutHeight = 0
+let barsOutWidth = 0
 /** The window grows by at least this much (px) when bars tuck away; well under any toolbar, well over rounding. */
 const GROWTH_PX = 30
 /** How long after a swipe ends the bars get to finish tucking away before the overlay goes anyway (ms). */
@@ -64,12 +65,17 @@ const barsTucked = () => innerHeight > root.clientHeight || innerHeight >= barsO
 
 function setSwipe(phase: SwipePhase) {
   swipe.value = phase
+  // The board keeps its bars-out size and place throughout (App.vue), so it doesn't move.
+  if (phase === 'off') root.style.removeProperty('--app-h')
+  else root.style.setProperty('--app-h', `${barsOutHeight}px`)
   root.classList.toggle('swipe-full-screen', phase !== 'off')
   root.classList.toggle('bars-tucked', phase === 'tucked')
   if (phase === 'off') scrollTo(0, 0)
 }
 
 function onViewportChange() {
+  // Turned on its side: the bars-out layout no longer fits, so back to normal play.
+  if (swipe.value !== 'off' && innerWidth !== barsOutWidth) return setSwipe('off')
   const tucked = barsTucked()
   if ((swipe.value === 'waiting' || swipe.value === 'free') && tucked) setSwipe('tucked')
   else if (swipe.value === 'tucked' && !tucked) setSwipe('off')
@@ -101,6 +107,7 @@ export function enterFullScreen() {
   if (way === 'api') root.requestFullscreen().catch((e) => console.warn('Full screen was refused.', e))
   else if (way === 'swipe') {
     barsOutHeight = innerHeight
+    barsOutWidth = innerWidth
     setSwipe('waiting')
   }
 }

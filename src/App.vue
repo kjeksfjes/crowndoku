@@ -181,7 +181,7 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKeydown))
   --chrome: 236px;
   --board-size: min(
     calc(100vw - 32px - env(safe-area-inset-left) - env(safe-area-inset-right)),
-    calc(100dvh - var(--chrome) - env(safe-area-inset-top) - env(safe-area-inset-bottom)),
+    calc(var(--app-h, 100dvh) - var(--chrome) - env(safe-area-inset-top) - env(safe-area-inset-bottom)),
     600px
   );
   height: 100%;
@@ -208,6 +208,13 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKeydown))
   min-height: 112px;
   display: grid;
   align-items: center;
+}
+/* Full screen on iPhone (ui/fullScreen.ts): the board keeps its bars-out size
+   (--board-size above) and place, as this row takes all the space the bars
+   freed. Controls sit at its foot and help cards have room to grow upward. */
+html.swipe-full-screen .app-bottom {
+  min-height: calc(112px + max(0px, 100dvh - var(--app-h)));
+  align-items: end;
 }
 .placeholder {
   width: var(--board-size);
@@ -288,7 +295,7 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKeydown))
 @media (orientation: landscape) and (max-height: 600px) {
   .app {
     --board-size: min(
-      calc(100dvh - 24px - env(safe-area-inset-top) - env(safe-area-inset-bottom)),
+      calc(var(--app-h, 100dvh) - 24px - env(safe-area-inset-top) - env(safe-area-inset-bottom)),
       calc(100vw - 300px - env(safe-area-inset-left) - env(safe-area-inset-right)),
       600px
     );

@@ -733,9 +733,14 @@ test.describe('full screen', () => {
     await page.getByRole('button', { name: 'Settings' }).click()
     await page.getByTestId('full-screen').click()
     await expect(overlay).toBeVisible()
+    const boardBefore = await page.locator('.board').boundingBox()
+    const undoBefore = (await page.getByRole('button', { name: 'Undo' }).boundingBox())!
     await page.setViewportSize({ width: size.width, height: size.height + 80 })
     await expect(overlay).toHaveCount(0)
     await expect(html).toHaveClass(/bars-tucked/)
+    // The board stays where it was as the bars tuck away; the controls move down into the freed space.
+    expect(await page.locator('.board').boundingBox()).toEqual(boardBefore)
+    expect((await page.getByRole('button', { name: 'Undo' }).boundingBox())!.y).toBeGreaterThan(undoBefore.y + 40)
     await page.setViewportSize(size)
     await expect(html).not.toHaveClass(/swipe-full-screen/)
     // A browser that says nothing about its bars: the overlay goes once a swipe has scrolled and settled.

@@ -144,6 +144,9 @@ html.swipe-full-screen {
 html.swipe-full-screen::-webkit-scrollbar {
   display: none;
 }
+/* --app-h (set by ui/fullScreen.ts) is the screen's height with the bars
+   out; App.vue keeps the board where it was then and gives the freed space to
+   the controls and help cards below it. */
 html.swipe-full-screen #app {
   position: sticky;
   top: 0;
