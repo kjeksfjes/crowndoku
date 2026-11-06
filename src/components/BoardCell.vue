@@ -132,7 +132,7 @@ const sheenStyle = computed(() => {
         viewBox="0 0 24 24"
         aria-hidden="true"
       >
-        <use href="#i-cross" />
+        <path class="cross-lines" d="M6 6l12 12M18 6 6 18" />
       </svg>
     </Transition>
     <Transition name="crown">
@@ -140,7 +140,7 @@ const sheenStyle = computed(() => {
     </Transition>
     <span v-if="hintRole" class="hint-mark" :class="`hint-${hintRole}`" aria-hidden="true">
       <CrownIcon v-if="hintRole === 'place' || hintRole === 'chain'" />
-      <svg v-else-if="hintRole === 'eliminate'" viewBox="0 0 24 24"><use href="#i-cross" /></svg>
+      <svg v-else-if="hintRole === 'eliminate'" viewBox="0 0 24 24"><path class="cross-lines" d="M6 6l12 12M18 6 6 18" /></svg>
       <span v-if="hintRole === 'chain'" class="hint-step">{{ hintStep }}</span>
     </span>
   </div>
@@ -273,9 +273,20 @@ const sheenStyle = computed(() => {
   outline-offset: -1px;
 }
 
+/* A large cross, nearly filling the cell, drawn here rather than from the
+   icon sprite so its stroke stays slim at this size. Hints preview the same shape. */
+.cross,
+.hint-eliminate svg {
+  width: 100%;
+  height: 100%;
+}
+.cross-lines {
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2.6;
+  stroke-linecap: round;
+}
 .cross {
-  width: 52%;
-  height: 52%;
   color: var(--mark);
   opacity: 0.8;
   transition:
@@ -294,8 +305,6 @@ const sheenStyle = computed(() => {
 .cross.is-error {
   color: var(--danger);
   opacity: 1;
-  width: 60%;
-  height: 60%;
   animation: shake 0.36s cubic-bezier(0.36, 0.07, 0.19, 0.97);
 }
 
@@ -330,8 +339,6 @@ const sheenStyle = computed(() => {
   animation: hint-pulse 1.4s ease-in-out infinite;
 }
 .hint-eliminate svg {
-  width: 50%;
-  height: 50%;
   color: var(--gold-deep);
 }
 .hint-place .crown-icon {

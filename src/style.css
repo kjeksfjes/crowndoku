@@ -78,11 +78,11 @@
 /* Values light-dark() can't switch, for the dark scheme: the device's unless light is pinned, or pinned dark. */
 @media (prefers-color-scheme: dark) {
   :root:not([data-theme='light']) {
-    --crossed-keep: 86%;
+    --crossed-keep: 92%;
   }
 }
 :root[data-theme='dark'] {
-  --crossed-keep: 86%;
+  --crossed-keep: 92%;
 }
 
 *,
