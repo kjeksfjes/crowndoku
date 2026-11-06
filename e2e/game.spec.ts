@@ -703,12 +703,15 @@ test.describe('full screen', () => {
     await expect.poll(() => page.evaluate(() => (globalThis as unknown as { document: { fullscreenElement: unknown } }).document.fullscreenElement !== null)).toBe(true)
   })
 
-  test('iPhone Safari asks for a swipe up, and a tap cancels', async ({ page }) => {
-    await page.addInitScript(() => {
+  /** An iPhone browser: Safari's engine, without the Fullscreen API for pages. */
+  const asIphone = (page: import('@playwright/test').Page) =>
+    page.addInitScript(() => {
       Object.defineProperty(navigator, 'userAgent', { value: 'Mozilla/5.0 (iPhone; CPU iPhone OS 26_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/26.0 Mobile/15E148 Safari/604.1' })
-      // Safari on iPhone has no Fullscreen API for pages.
       Object.defineProperty((globalThis as unknown as { document: object }).document, 'fullscreenEnabled', { value: false })
     })
+
+  test('iPhone Safari asks for a swipe up, and a tap cancels', async ({ page }) => {
+    await asIphone(page)
     await openGame(page)
     await page.getByRole('button', { name: 'Settings' }).click()
     await page.getByTestId('full-screen').click()
@@ -718,5 +721,36 @@ test.describe('full screen', () => {
     await overlay.click()
     await expect(overlay).toHaveCount(0)
     await expect(page.locator('html')).not.toHaveClass(/swipe-full-screen/)
+  })
+
+  test('the swipe overlay goes when the page grows, as in browsers that resize it, or after any swipe', async ({ page }) => {
+    await asIphone(page)
+    await openGame(page)
+    const overlay = page.getByTestId('full-screen-swipe')
+    const html = page.locator('html')
+    const size = page.viewportSize()!
+    // Bars tucked away by resizing the whole page (Vivaldi): tucked, and back to normal when they return.
+    await page.getByRole('button', { name: 'Settings' }).click()
+    await page.getByTestId('full-screen').click()
+    await expect(overlay).toBeVisible()
+    await page.setViewportSize({ width: size.width, height: size.height + 80 })
+    await expect(overlay).toHaveCount(0)
+    await expect(html).toHaveClass(/bars-tucked/)
+    await page.setViewportSize(size)
+    await expect(html).not.toHaveClass(/swipe-full-screen/)
+    // A browser that says nothing about its bars: the overlay goes once a swipe has scrolled and settled.
+    await page.getByRole('button', { name: 'Settings' }).click()
+    await page.getByTestId('full-screen').click()
+    await expect(overlay).toBeVisible()
+    await page.evaluate(() => {
+      const w = globalThis as unknown as { scrollTo(x: number, y: number): void; dispatchEvent(e: unknown): void; Event: new (type: string) => unknown }
+      w.scrollTo(0, 120)
+      w.dispatchEvent(new w.Event('touchend'))
+    })
+    await expect(overlay).toHaveCount(0)
+    await expect(html).toHaveClass(/swipe-full-screen/)
+    await expect(html).not.toHaveClass(/bars-tucked/)
+    await page.evaluate(() => (globalThis as unknown as { scrollTo(x: number, y: number): void }).scrollTo(0, 0))
+    await expect(html).not.toHaveClass(/swipe-full-screen/)
   })
 })

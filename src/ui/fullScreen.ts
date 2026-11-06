@@ -11,11 +11,21 @@ import { installed } from '../game/install'
  * (style.css, html.swipe-full-screen) and shows an overlay asking for one
  * swipe up (FullScreenSwipe.vue).
  *
- * Safari's numbers tell when its bars are tucked away: the window
- * (innerHeight) is then taller than the page's viewport (clientHeight), which
- * keeps its bars-out height. From then the page stops taking swipes, so the
- * bars stay away until the player taps the address bar; when they come back
- * the page returns to normal, unscrolling play.
+ * The same goes for other iPhone browsers, which all run on Safari's engine,
+ * though they report the bars differently. The bars count as tucked away when
+ * either:
+ * - the window (innerHeight) is taller than the page's viewport
+ *   (clientHeight), which keeps its bars-out height (Safari), or
+ * - the window has grown since the overlay opened (browsers that resize the
+ *   whole page, such as Vivaldi).
+ * From then the page stops taking swipes, so the bars stay away until the
+ * player taps the address bar; when they come back the page returns to
+ * normal, unscrolling play.
+ *
+ * A browser that shows neither still gets rid of the overlay: once a swipe
+ * has scrolled the page and settled without the bars counting as tucked, the
+ * overlay goes and the page stays scrollable ('free') until it is back at
+ * the top.
  */
 
 const root = document.documentElement
@@ -32,14 +42,27 @@ export const fullScreenWay = way
 const apiActive = ref(false)
 if (way === 'api') document.addEventListener('fullscreenchange', () => (apiActive.value = document.fullscreenElement !== null))
 
-/** The swipe on iPhone: waiting for it (overlay shown), or done with the bars tucked away. */
-const swipe = ref<'off' | 'waiting' | 'tucked'>('off')
+/**
+ * The swipe on iPhone: waiting for it (overlay shown), done with the bars
+ * tucked away, or done in a browser that didn't say whether they are (free).
+ */
+type SwipePhase = 'off' | 'waiting' | 'tucked' | 'free'
+const swipe = ref<SwipePhase>('off')
 export const awaitingSwipe = computed(() => swipe.value === 'waiting')
 
-/** Full screen now: in the API's full screen, or with Safari's bars tucked away. */
+/** Full screen now: in the API's full screen, or with the browser's bars tucked away. */
 export const fullScreenActive = computed(() => apiActive.value || swipe.value === 'tucked')
 
-function setSwipe(phase: 'off' | 'waiting' | 'tucked') {
+/** The window's height when the overlay opened, with the bars out. */
+let barsOutHeight = 0
+/** The window grows by at least this much (px) when bars tuck away; well under any toolbar, well over rounding. */
+const GROWTH_PX = 30
+/** How long after a swipe ends the bars get to finish tucking away before the overlay goes anyway (ms). */
+const SETTLE_MS = 700
+
+const barsTucked = () => innerHeight > root.clientHeight || innerHeight >= barsOutHeight + GROWTH_PX
+
+function setSwipe(phase: SwipePhase) {
   swipe.value = phase
   root.classList.toggle('swipe-full-screen', phase !== 'off')
   root.classList.toggle('bars-tucked', phase === 'tucked')
@@ -47,19 +70,39 @@ function setSwipe(phase: 'off' | 'waiting' | 'tucked') {
 }
 
 function onViewportChange() {
-  const tucked = innerHeight > root.clientHeight
-  if (swipe.value === 'waiting' && tucked) setSwipe('tucked')
+  const tucked = barsTucked()
+  if ((swipe.value === 'waiting' || swipe.value === 'free') && tucked) setSwipe('tucked')
   else if (swipe.value === 'tucked' && !tucked) setSwipe('off')
 }
+
+let settleTimer: ReturnType<typeof setTimeout> | undefined
+function onTouchEnd() {
+  if (swipe.value !== 'waiting') return
+  clearTimeout(settleTimer)
+  settleTimer = setTimeout(() => {
+    if (swipe.value !== 'waiting' || scrollY <= 0) return
+    setSwipe(barsTucked() ? 'tucked' : 'free')
+  }, SETTLE_MS)
+}
+
+function onScroll() {
+  if (swipe.value === 'free' && scrollY <= 0) setSwipe('off')
+}
+
 if (way === 'swipe') {
   addEventListener('resize', onViewportChange)
   visualViewport?.addEventListener('resize', onViewportChange)
+  addEventListener('touchend', onTouchEnd, { passive: true })
+  addEventListener('scroll', onScroll, { passive: true })
 }
 
 /** Call from a tap's handler: the Fullscreen API only answers to one. */
 export function enterFullScreen() {
   if (way === 'api') root.requestFullscreen().catch((e) => console.warn('Full screen was refused.', e))
-  else if (way === 'swipe') setSwipe('waiting')
+  else if (way === 'swipe') {
+    barsOutHeight = innerHeight
+    setSwipe('waiting')
+  }
 }
 
 export function exitFullScreen() {
