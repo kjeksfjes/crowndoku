@@ -96,9 +96,9 @@ const MARKS: Record<SoundPreset, { ticks: Record<MarkSound, Tick>; dragGap: numb
   },
   felt: {
     ticks: {
-      cross: { from: 950, to: 640, gain: 0.2 },
+      cross: { from: 800, to: 540, gain: 0.2 },
       erase: { from: 760, to: 520, gain: 0.16 },
-      drag: { from: 900, to: 620, gain: 0.12 },
+      drag: { from: 760, to: 520, gain: 0.12 },
       dragErase: { from: 720, to: 500, gain: 0.1 },
     },
     dragGap: 0.035,
@@ -281,7 +281,7 @@ class SoundEngine {
 
   /** A mark's sound in the current set. */
   private markVoice(name: MarkSound, t: number, k: Tick) {
-    if (this.preset === 'felt') return this.tick(t, k.from, k.to, k.gain)
+    if (this.preset === 'felt') return name === 'cross' || name === 'drag' ? this.tick(t, k.from, k.to, k.gain) : this.knuckle(t, k)
     if (name === 'cross') this.check(t, k, CHECK_GAP)
     else if (name === 'drag') this.check(t, k, DRAG_CHECK_GAP)
     else this.pop(t, k)
@@ -494,6 +494,19 @@ class SoundEngine {
     if (room) g.connect(this.room!)
     osc.start(t)
     osc.stop(t + dur + 0.05)
+  }
+
+  /**
+   * Felt's erase: a knuckle knocking on wood. A cross's tock is a quick
+   * falling note; this is a hollow knock that holds its pitch: a dull tap on
+   * the surface, then the board's low body and one higher mode ringing
+   * briefly, as a plank or tabletop does.
+   */
+  private knuckle(t: number, { to, gain }: Tick) {
+    const body = to * 0.65
+    this.noise(t, 0.008, gain * 0.8, 1200, { band: 2 })
+    this.tone(t, 'sine', body, body * 0.97, gain * 0.9, 0.07, 2000, 0.001)
+    this.tone(t, 'sine', body * 2.7, body * 2.65, gain * 0.35, 0.03, 3000, 0.001)
   }
 
   /** Felt mallet on a wooden bar: a round note with a brief woody knock, darkening as it fades. */
