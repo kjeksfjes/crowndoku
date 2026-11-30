@@ -2,6 +2,8 @@
 
 A calm, procedurally generated logic puzzle. Place one crown in every row, every column and every colored region – and crowns may never touch, not even diagonally. Every puzzle has exactly one solution, and every puzzle can be solved by logic alone.
 
+Play it at **https://kjeksfjes.github.io/crowndoku/**.
+
 Built with Vue 3 (`<script setup>`), TypeScript and Vite. No backend, no runtime dependencies besides Vue, no audio files.
 
 ## Commands
@@ -20,6 +22,19 @@ npm run bench        # generator surveys in scripts/ (difficulty supply, long le
 **Dev tools.** Opening the game with `?dev` in the address (any build) turns on the dev tools until `?dev=0`; the device remembers it apart from the save (`testMode.ts`). Settings then has a *Test mode* switch (below) and a *Dev tools* section, loaded as its own chunk only then. It shows the current puzzle's seed, requested vs. measured difficulty and technique counts. It can jump the progression to any level, or generate a custom puzzle by size, difficulty and seed. Custom puzzles run in a sandbox: they aren't saved, don't count as progress, and finishing one (or reloading) returns you to your level. *Reset today's daily* makes the daily puzzle unsolved and unstarted again, and *Reset everything* clears all saved data and reloads, to see the game as a first-time player.
 
 Playwright uses the system Google Chrome (`channel: 'chrome'`) and starts its own dev server on port 5179.
+
+## Releases
+
+A published GitHub Release deploys the game to GitHub Pages (`.github/workflows/pages.yml`: unit tests, then a build under `/crowndoku/`). The version in `package.json` is the one the bug report shows, so bump it first:
+
+```sh
+npm version 0.2.0 --no-git-tag-version   # package.json and package-lock.json
+git commit -am "chore: 🔖 release 0.2.0"
+git tag v0.2.0 && git push && git push --tags
+gh release create v0.2.0 --title "0.2.0" --notes "…"
+```
+
+The workflow can also be run by hand from the Actions tab to redeploy without a release.
 
 ## How to play
 

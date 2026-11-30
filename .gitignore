@@ -9,3 +9,4 @@ playwright/.cache/
 
 # Local beads issue tracking (not shared)
 .beads/
+.beads.gate.lock
