@@ -6,7 +6,7 @@ import { AUTO_CROSS_LEVEL } from '../game/autoCross'
 import { THEME_PREFS } from '../game/persistence'
 import { hapticsSupported, switchHapticsSupported } from '../game/haptics'
 import { SOUND_PRESETS, sound } from '../game/audio'
-import { testMode } from '../game/testMode'
+import { devTools, testMode } from '../game/testMode'
 import { actions } from '../game/store'
 import { canPromptInstall, installable, promptInstall } from '../game/install'
 import { enterFullScreen, exitFullScreen, fullScreenActive, fullScreenOffered, fullScreenWay } from '../ui/fullScreen'
@@ -28,27 +28,13 @@ watch(
     previewTimers = (['cross', 'erase', 'crown'] as const).map((name, i) => setTimeout(() => sound.play(name), i * 280))
   },
 )
-// Vite replaces import.meta.env.DEV with false in production, so the panel isn't bundled.
-const DevPanel = import.meta.env.DEV ? defineAsyncComponent(() => import('./DevPanel.vue')) : null
+// Its own chunk, only fetched with the dev tools on.
+const DevPanel = devTools ? defineAsyncComponent(() => import('./DevPanel.vue')) : null
 
 watch(
   () => props.open,
   () => (confirmReset.value = false),
 )
-
-/** Tapping the title this many times in a row reveals the test mode switch (always shown in dev). */
-const TITLE_TAPS = 5
-/** Taps further apart than this start the count over. */
-const TAP_GAP_MS = 600
-const testSwitchShown = ref(import.meta.env.DEV || testMode.value)
-let taps = 0
-let lastTap = 0
-function onTitleTap() {
-  const now = performance.now()
-  taps = now - lastTap < TAP_GAP_MS ? taps + 1 : 1
-  lastTap = now
-  if (taps >= TITLE_TAPS) testSwitchShown.value = true
-}
 
 function goFullScreen() {
   // Asked for straight away: the Fullscreen API only answers inside the tap.
@@ -95,7 +81,7 @@ function doReset() {
 </script>
 
 <template>
-  <SheetDialog :open="open" title="Settings" @close="emit('close')" @title-tap="onTitleTap">
+  <SheetDialog :open="open" title="Settings" @close="emit('close')">
     <div class="group">
       <button type="button" class="row row-button" data-sound="none" @click="emit('howTo')">
         <span class="row-title">How to play</span>
@@ -245,7 +231,7 @@ function doReset() {
       </div>
     </div>
 
-    <div v-if="testSwitchShown" class="group">
+    <div v-if="devTools" class="group">
       <label class="row">
         <span class="row-text">
           <span class="row-title">Test mode</span>

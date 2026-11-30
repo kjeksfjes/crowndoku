@@ -1,4 +1,4 @@
-<!-- Dev-only tools (npm run dev). Excluded from production builds via import.meta.env.DEV. -->
+<!-- Dev tools, shown with ?dev (game/testMode.ts). Its own chunk, fetched only then. -->
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useGame } from '../game/store'

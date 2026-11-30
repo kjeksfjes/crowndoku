@@ -410,6 +410,10 @@ test.describe('daily puzzle', () => {
 })
 
 test.describe('dev tools', () => {
+  test.beforeEach(async ({ page }) => {
+    await page.addInitScript(() => localStorage.setItem('crowndoku:dev', '1'))
+  })
+
   test('reset everything starts over as a new player', async ({ page }) => {
     // A returning player's save, planted once: the reset's reload must find it gone.
     await page.addInitScript((key) => {
@@ -581,7 +585,11 @@ test.describe('endless', () => {
 test.describe('test mode', () => {
   test('jumps through levels, opening Endless on the way, and solves for a chosen rating', async ({ page }) => {
     await openGame(page)
-    // The switch is always there in dev; in a production build five title taps reveal it.
+    // Hidden until the dev tools are opened with ?dev.
+    await page.getByRole('button', { name: 'Settings' }).click()
+    await expect(page.getByTestId('test-mode')).toHaveCount(0)
+    await page.goto('/?dev')
+    await page.locator('.cell').first().waitFor()
     await page.getByRole('button', { name: 'Settings' }).click()
     await page.getByTestId('test-mode').check()
     await expect(page.getByTestId('test-panel')).toBeVisible()
@@ -628,6 +636,7 @@ test.describe('test mode', () => {
     await page.addInitScript((key) => {
       if (sessionStorage.getItem('planted')) return
       sessionStorage.setItem('planted', '1')
+      localStorage.setItem('crowndoku:dev', '1')
       localStorage.setItem('crowndoku:test', '1')
       const tips = { patterns: ['regionInLine', 'lineInRegion'], autoCross: true }
       localStorage.setItem(key, JSON.stringify({ v: 1, level: 3, settings: { seenIntro: true, autoEliminate: true, sound: false }, tips }))

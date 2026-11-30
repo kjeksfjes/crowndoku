@@ -2,16 +2,36 @@ import { ref, watch } from 'vue'
 import { TWO_CROWN_SLIPS } from './rating'
 
 /**
- * Test mode: tools for testers in any build (a level stepper, instant solves,
- * resetting one-time things, a bug report). Turned on from a switch that
- * tapping the Settings title five times reveals. Kept apart from the save, so
- * it survives Reset everything, which testers use often.
+ * Dev tools, in any build: Settings shows the Test mode switch and the dev
+ * panel. Opened by visiting with ?dev in the address and closed with ?dev=0;
+ * remembered on the device in between, apart from the save, so it survives
+ * reloads and Reset everything.
+ */
+const DEV_KEY = 'crowndoku:dev'
+
+function loadDevTools(): boolean {
+  const param = new URLSearchParams(location.search).get('dev')
+  try {
+    if (param === '0') localStorage.removeItem(DEV_KEY)
+    else if (param !== null) localStorage.setItem(DEV_KEY, '1')
+    return localStorage.getItem(DEV_KEY) === '1'
+  } catch (e) {
+    console.warn('Could not remember the dev tools.', e)
+    return param !== null && param !== '0'
+  }
+}
+
+export const devTools = loadDevTools()
+
+/**
+ * Test mode, with the dev tools: tools for testers (a level stepper, instant
+ * solves, resetting one-time things, a bug report). Kept like the dev tools.
  */
 const KEY = 'crowndoku:test'
 
 function load(): boolean {
   try {
-    return localStorage.getItem(KEY) === '1'
+    return devTools && localStorage.getItem(KEY) === '1'
   } catch {
     return false
   }

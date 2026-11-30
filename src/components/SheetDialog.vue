@@ -9,7 +9,7 @@ import { sound } from '../game/audio'
  * rest scrolls under it.
  */
 const props = defineProps<{ open: boolean; title: string }>()
-const emit = defineEmits<{ close: []; titleTap: [] }>()
+const emit = defineEmits<{ close: [] }>()
 const el = ref<HTMLDialogElement | null>(null)
 /** Content has scrolled under the pinned top, which then shows a divider. */
 const scrolled = ref(false)
@@ -49,7 +49,7 @@ function onBackdrop(e: MouseEvent) {
     <div class="sheet-body" :style="{ '--pinned-h': `${pinnedHeight}px` }" @scroll.passive="onScroll">
       <div ref="top" class="sheet-top" :class="{ scrolled }">
         <header class="sheet-head">
-          <h2 tabindex="-1" autofocus @click="emit('titleTap')">{{ title }}</h2>
+          <h2 tabindex="-1" autofocus>{{ title }}</h2>
           <button type="button" class="close" aria-label="Close" data-sound="none" @click="emit('close')">
             <AppIcon name="close" />
           </button>
