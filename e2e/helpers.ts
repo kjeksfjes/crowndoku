@@ -12,18 +12,21 @@ export function levelPuzzle(level: number) {
   return { puzzle, n, solutionCells, wrongCell }
 }
 
-/** Fresh game with the intro already dismissed. Keeps existing saves on reload. */
-export async function openGame(page: Page, opts: { autoEliminate?: boolean } = {}) {
+/**
+ * Fresh game with the intro already dismissed, on `level` (default 1; auto-cross
+ * only works past AUTO_CROSS_LEVEL). Keeps existing saves on reload.
+ */
+export async function openGame(page: Page, opts: { autoEliminate?: boolean; level?: number } = {}) {
   await page.addInitScript(
-    ([key, auto]) => {
+    ([key, auto, level]) => {
       if (!localStorage.getItem(key)) {
         // Tips already given, so no tip card covers the controls mid-test.
         const patterns = ['regionInLine', 'lineInRegion', 'touchPair', 'touchMany', 'reach', 'hallRegions', 'hallLines', 'forcing']
         const tips = { patterns, autoCross: true, install: true }
-        localStorage.setItem(key, JSON.stringify({ v: 1, settings: { seenIntro: true, autoEliminate: auto, sound: false }, tips }))
+        localStorage.setItem(key, JSON.stringify({ v: 1, level, settings: { seenIntro: true, autoEliminate: auto, sound: false }, tips }))
       }
     },
-    [STORAGE_KEY, opts.autoEliminate ?? true] as const,
+    [STORAGE_KEY, opts.autoEliminate ?? false, opts.level ?? 1] as const,
   )
   await page.goto('/')
   await page.locator('.cell').first().waitFor()

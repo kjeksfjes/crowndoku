@@ -169,6 +169,7 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKeydown))
     :tier="game.endless.value"
     :endless-stats="mode === 'endless' ? game.lastEndless.value : null"
     :unlocked="game.unlockedTiers.value"
+    :auto-cross="game.lastAutoCrossUnlock.value ? 'new' : game.autoCrossUnlocked.value ? 'open' : 'locked'"
     @next="mode === 'endless' ? actions.nextEndless() : actions.nextLevel()"
     @back="actions.nextLevel()"
   />

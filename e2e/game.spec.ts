@@ -1,4 +1,5 @@
 import { expect, test } from '@playwright/test'
+import { AUTO_CROSS_LEVEL } from '../src/game/autoCross'
 import { autoCrossIn, cell, crossIn, crownIn, doubleTap, drag, levelPuzzle, openGame, STORAGE_KEY, tap } from './helpers'
 import { generatePuzzle } from '../src/engine/generator'
 import { endlessPuzzle, unlockLevel } from '../src/game/endless'
@@ -79,9 +80,10 @@ test.describe('gestures', () => {
 
 test.describe('rules and progress', () => {
   test('auto-elimination crosses ruled-out cells, over manual crosses too', async ({ page }) => {
-    await openGame(page, { autoEliminate: true })
-    const target = L1.solutionCells[0]
-    const sameRow = row(0).filter((c) => c !== target)
+    const L = levelPuzzle(AUTO_CROSS_LEVEL + 1)
+    await openGame(page, { autoEliminate: true, level: AUTO_CROSS_LEVEL + 1 })
+    const target = L.solutionCells[0]
+    const sameRow = Array.from({ length: L.n }, (_, c) => c).filter((c) => c !== target)
     await tap(page, sameRow[0])
     await expect(crossIn(page, sameRow[0])).toHaveCount(1)
     await page.waitForTimeout(400)
@@ -285,6 +287,42 @@ test.describe('tips', () => {
     const first = findHint(levelPuzzle(2).puzzle, [], [])
     for (const c of first.kind === 'deduction' ? first.eliminate : []) await tap(page, c)
     await expect(card).toContainText("all of a row's open cells")
+  })
+})
+
+test.describe('auto-cross unlock', () => {
+  test('stays locked until its level is solved, then is offered on the next board', async ({ page }) => {
+    const L = levelPuzzle(AUTO_CROSS_LEVEL)
+    await page.addInitScript(
+      ([key, lvl]) => {
+        if (sessionStorage.getItem('planted')) return
+        sessionStorage.setItem('planted', '1')
+        const completed = Array.from({ length: lvl - 1 }, (_, i) => ({ level: i + 1, timeMs: 60000, mistakes: 0, hints: 0 }))
+        const patterns = ['regionInLine', 'lineInRegion', 'touchPair', 'touchMany', 'reach', 'hallRegions', 'hallLines', 'forcing']
+        const tips = { patterns, autoCross: false, install: true, transfer: true }
+        localStorage.setItem(key, JSON.stringify({ v: 1, level: lvl, completed, settings: { seenIntro: true, sound: false }, tips }))
+      },
+      [STORAGE_KEY, AUTO_CROSS_LEVEL] as const,
+    )
+    await page.goto('/')
+    await page.locator('.cell').first().waitFor()
+    const autoCross = page.getByRole('switch', { name: /Auto-cross/ })
+    await page.getByRole('button', { name: 'Settings' }).click()
+    await expect(autoCross).toBeDisabled()
+    await expect(page.getByTestId('auto-cross-locked')).toBeVisible()
+    await page.getByRole('button', { name: 'Close' }).click()
+
+    await page.waitForTimeout(500)
+    for (const c of L.solutionCells) {
+      await doubleTap(page, c)
+      await page.waitForTimeout(350)
+    }
+    await expect(page.getByTestId('auto-cross-unlock')).toContainText('New: Auto-cross')
+    await page.getByTestId('next-level').click()
+    await page.getByTestId('guide').getByRole('button', { name: 'Turn it on' }).click()
+    await page.getByRole('button', { name: 'Settings' }).click()
+    await expect(autoCross).toBeEnabled()
+    await expect(autoCross).toBeChecked()
   })
 })
 

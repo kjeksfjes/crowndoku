@@ -40,6 +40,7 @@ import { copyText, readText } from '../ui/clipboard'
 import { adoptProgressFromUrl, progressCode, saveFromCode, setProgressInUrl } from './transfer'
 import { canPromptInstall, installable, installed, isIos, promptInstall } from './install'
 import { PATTERN_TECHNIQUE, PATTERN_TIPS, patternsFromTechniques, TIP_PATTERNS } from './tips'
+import { AUTO_CROSS_LEVEL } from './autoCross'
 
 /**
  * App-wide game store: wraps a GameSession with Vue reactivity and adds the
@@ -114,6 +115,10 @@ const nextEndless = new Map<EndlessTier, CustomPuzzle>()
 const lastEndless = shallowRef<{ solved: number; bestMs: number | null; best: 'first' | 'faster' | null } | null>(null)
 /** A tier the last completion unlocked; `first` when it opened Endless itself. */
 const lastUnlock = ref<{ tier: EndlessTier; first: boolean } | null>(null)
+/** Auto-cross can be used: its level is solved, so the progression has moved past it. */
+const autoCrossUnlocked = computed(() => progress.level > AUTO_CROSS_LEVEL)
+/** The last completion unlocked auto-cross. */
+const lastAutoCrossUnlock = ref(false)
 let sandboxStash: ActiveSave | null = null
 const awayFromProgression = () => sandbox.value !== null || replay.value !== null || daily.value !== null || endless.value !== null
 /** Set while wiping everything, so nothing writes the save back before the reload. */
@@ -276,7 +281,7 @@ const dismissTip = () => {
   scheduleTips()
 }
 /** The walkthrough has the player cross out cells by hand, so it holds auto-cross off. */
-const autoCrossOn = computed(() => settings.autoEliminate && !introActive.value)
+const autoCrossOn = computed(() => settings.autoEliminate && autoCrossUnlocked.value && !introActive.value)
 
 watch(
   autoCrossOn,
@@ -574,6 +579,7 @@ async function startEndless(tier: EndlessTier) {
 function complete(s: GameSession) {
   pauseClock()
   lastUnlock.value = null
+  lastAutoCrossUnlock.value = false
   pauseClock()
   if (sandbox.value) {
     // Sandbox wins are not progress: show the overlay, record nothing.
@@ -627,19 +633,25 @@ function complete(s: GameSession) {
   // Keep the best attempt per level: more crowns, or as many crowns but faster.
   const previous = progress.completed.find((c) => c.level === record.level)
   const unlockedBefore = unlocked.value
+  const autoCrossBefore = autoCrossUnlocked.value
   if (!previous || isBetter(record, previous)) {
     progress.completed = [...progress.completed.filter((c) => c.level !== record.level), record]
   }
   const opened = unlocked.value.find((t) => !unlockedBefore.includes(t))
   if (opened) lastUnlock.value = { tier: opened, first: unlockedBefore.length === 0 }
   if (replay.value === null) progress.level = level.value + 1
+  if (!autoCrossBefore && autoCrossUnlocked.value) {
+    lastAutoCrossUnlock.value = true
+    // Offered on the next board (autoCrossTip).
+    if (!settings.autoEliminate) autoCrossDueOn = s
+  }
   endWalkthrough()
   status.value = 'complete'
   hint.value = null
   persist()
   startFinale(s.puzzle.size)
   haptic([18, 70, 28])
-  const unlockNote = opened ? ` Endless ${DIFFICULTY_LABELS[opened]} unlocked.` : ''
+  const unlockNote = (opened ? ` Endless ${DIFFICULTY_LABELS[opened]} unlocked.` : '') + (lastAutoCrossUnlock.value ? ' Auto-cross unlocked.' : '')
   announce(`Level ${level.value} complete! ${ratingFor(record.mistakes, record.hints)} of 3 crowns.${unlockNote}`)
   prefetchLevel(progress.level)
 }
@@ -835,9 +847,12 @@ export const actions = {
   /** Dev: move the progression to any level. */
   /**
    * Dev and test mode: move the progression to level n. Endless tiers whose
-   * first level lies behind it open, as if those levels had been solved.
+   * first level lies behind it open, as if those levels had been solved;
+   * auto-cross opens or locks with the level.
    */
   jumpToLevel(n: number) {
+    // Back before auto-cross opens: off, as for a player who hasn't got there.
+    if (n <= AUTO_CROSS_LEVEL) settings.autoEliminate = false
     const passed = ENDLESS_TIERS.filter((t) => unlockLevel(t) < n)
     endlessProgress.unlocked = ENDLESS_TIERS.filter((t) => passed.includes(t) || endlessProgress.unlocked.includes(t))
     sandboxStash = null
@@ -1052,7 +1067,7 @@ function bugReport(): string {
   }
   lines.push(
     `Progress: level ${progress.level}, ${progress.completed.length} solved · Endless ${unlocked.value.join(', ') || 'locked'}`,
-    `Settings: auto-cross ${settings.autoEliminate ? 'on' : 'off'} · theme ${settings.theme} · sound ${settings.sound ? 'on' : 'off'} · region spacing ${settings.regionSpacing ? 'on' : 'off'}`,
+    `Settings: auto-cross ${settings.autoEliminate ? 'on' : 'off'}${autoCrossUnlocked.value ? '' : ' (locked)'} · theme ${settings.theme} · sound ${settings.sound ? 'on' : 'off'} · region spacing ${settings.regionSpacing ? 'on' : 'off'}`,
     `Device: ${innerWidth}×${innerHeight} @${devicePixelRatio}x · ${matchMedia('(pointer: coarse)').matches ? 'touch' : 'mouse'} · ${matchMedia('(display-mode: standalone)').matches ? 'home screen app' : 'browser'} · ${navigator.language}`,
     navigator.userAgent,
   )
@@ -1124,7 +1139,7 @@ let autoCrossDueOn: GameSession | null = null
 
 function noteHandCrossing() {
   const s = session.value
-  if (!s || settings.autoEliminate || tips.autoCross || introActive.value) return
+  if (!s || !autoCrossUnlocked.value || settings.autoEliminate || tips.autoCross || introActive.value) return
   const ruledOut = s.attackedMask()
   if (!autoCrossDueOn && s.crossCells().filter((c) => ruledOut[c]).length >= HAND_CROSSES_FOR_TIP) autoCrossDueOn = s
 }
@@ -1322,6 +1337,8 @@ export function useGame() {
     /** Endless has opened but its tab has never been looked at. */
     endlessUnvisited: computed(() => unlocked.value.length > 0 && endlessProgress.seen.length === 0),
     lastUnlock,
+    autoCrossUnlocked,
+    lastAutoCrossUnlock,
     lastEndless,
     rating,
     shimmer,

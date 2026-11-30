@@ -2,6 +2,7 @@
 import { ref } from 'vue'
 import { actions, HAND_CROSSES_FOR_TIP, useGame } from '../game/store'
 import { copyText } from '../ui/clipboard'
+import { AUTO_CROSS_LEVEL } from '../game/autoCross'
 import { PATTERN_FIRST_LEVEL, PATTERN_NAMES, PATTERN_TIPS, TIP_PATTERNS } from '../game/tips'
 
 /** Test mode's tools in Settings; the level stepper and instant solves sit on the board (TestBar). */
@@ -74,10 +75,13 @@ const selectAll = (e: Event) => (e.target as HTMLTextAreaElement).select()
         <details>
           <summary>
             <span class="tip-name">Auto-cross</span>
-            <span class="tip-level">–</span>
+            <span class="tip-level">{{ AUTO_CROSS_LEVEL }}</span>
             <span class="tip-state" :class="{ seen: game.tips.autoCross }">{{ game.tips.autoCross ? 'Seen' : 'Not yet' }}</span>
           </summary>
-          <p class="tip-text">Offered on the next board after {{ HAND_CROSSES_FOR_TIP }} hand crosses on cells a crown rules out, while auto-cross is off.</p>
+          <p class="tip-text">
+            Unlocks when level {{ AUTO_CROSS_LEVEL }} is solved (jumping to a level at or below it locks it again). Then offered on the next board, or
+            after {{ HAND_CROSSES_FOR_TIP }} hand crosses on cells a crown rules out, while auto-cross is off.
+          </p>
           <span v-if="game.tips.autoCross" class="tip-actions">
             <button type="button" class="btn btn-quiet small" @click="actions.resetTips('autoCross')">Show again</button>
           </span>

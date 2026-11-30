@@ -18,6 +18,7 @@ import { upNext } from '../game/upnext'
  * for. `unlock` names an Endless tier this solve opened; `endlessStats` are
  * the tier's totals after an endless solve. `unlocked`: the Endless tiers
  * open so far, so the next level can say when solving it opens one.
+ * `autoCross`: still locked, just unlocked by this solve, or open.
  */
 const props = defineProps<{
   record: CompletedLevel
@@ -28,8 +29,9 @@ const props = defineProps<{
   tier: EndlessTier | null
   endlessStats: { solved: number; bestMs: number | null; best: 'first' | 'faster' | null } | null
   unlocked: EndlessTier[]
+  autoCross: 'locked' | 'new' | 'open'
 }>()
-const ahead = computed(() => upNext(props.next.level, props.unlocked))
+const ahead = computed(() => upNext(props.next.level, props.unlocked, props.autoCross === 'locked'))
 const emit = defineEmits<{ next: []; back: [] }>()
 const overlay = ref<HTMLElement | null>(null)
 const card = ref<HTMLElement | null>(null)
@@ -234,6 +236,19 @@ onBeforeUnmount(() => {
           <span class="unlock-mark" aria-hidden="true">∞</span>
           <strong>Endless {{ LABELS[unlock.tier] }} unlocked</strong>
         </template>
+      </div>
+      <div
+        v-if="autoCross === 'new'"
+        class="unlock"
+        :class="{ shown: landed >= rating }"
+        data-testid="auto-cross-unlock"
+        :aria-hidden="landed < rating"
+      >
+        <svg class="unlock-crown" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><use href="#i-cross" /></svg>
+        <span class="unlock-text">
+          <strong>New: Auto-cross</strong>
+          <span>It crosses out every cell a crown rules out. Switch it on in Settings.</span>
+        </span>
       </div>
       <div
         v-if="endlessStats?.best"

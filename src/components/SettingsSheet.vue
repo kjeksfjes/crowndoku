@@ -1,7 +1,8 @@
 <script setup lang="ts">
 import { defineAsyncComponent, ref, watch } from 'vue'
 import SheetDialog from './SheetDialog.vue'
-import { settings } from '../game/store'
+import { settings, useGame } from '../game/store'
+import { AUTO_CROSS_LEVEL } from '../game/autoCross'
 import { THEME_PREFS } from '../game/persistence'
 import { hapticsSupported, switchHapticsSupported } from '../game/haptics'
 import { SOUND_PRESETS, sound } from '../game/audio'
@@ -12,6 +13,7 @@ import { enterFullScreen, exitFullScreen, fullScreenActive, fullScreenOffered, f
 import TestPanel from './TestPanel.vue'
 
 const props = defineProps<{ open: boolean; puzzleId: string | null; solved: number }>()
+const autoCrossUnlocked = useGame().autoCrossUnlocked
 const emit = defineEmits<{ close: []; reset: []; howTo: [] }>()
 const confirmReset = ref(false)
 const THEME_LABELS = { system: 'Auto', light: 'Light', dark: 'Dark' }
@@ -138,8 +140,9 @@ function doReset() {
         <span class="row-text">
           <span class="row-title">Auto-cross</span>
           <span class="row-sub">After a correct crown, cross out every cell it rules out.</span>
+          <span v-if="!autoCrossUnlocked" class="row-sub" data-testid="auto-cross-locked">Unlocks when you solve level {{ AUTO_CROSS_LEVEL }}.</span>
         </span>
-        <input v-model="settings.autoEliminate" type="checkbox" role="switch" class="switch" />
+        <input v-model="settings.autoEliminate" type="checkbox" role="switch" class="switch" :disabled="!autoCrossUnlocked" />
       </label>
       <label v-if="hapticsSupported" class="row">
         <span class="row-title">Vibration</span>
@@ -422,6 +425,10 @@ function doReset() {
 }
 .switch:checked::after {
   transform: translateX(20px);
+}
+.switch:disabled {
+  opacity: 0.45;
+  cursor: default;
 }
 
 .slider {
