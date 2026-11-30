@@ -342,8 +342,9 @@ class SoundEngine {
         this.tone(t, 'sine', 330, 130, 0.2, 0.15, 700, 0.003)
         return this.noise(t, 0.025, 0.05, 600)
       case 'locked':
-        // A dry, low click: the cell won't change.
-        return this.noise(t, 0.025, 0.25, 480, { band: 3 })
+        // A dry, dull click: the cell won't change. Duller than a cross's
+        // clicks, but kept above the range phone speakers drop.
+        return this.noise(t, 0.03, 0.55, 900, { band: 3 })
       case 'undo':
         // A pop in reverse: a little air drawn in, then a note that drops.
         this.noise(t, 0.08, 0.05, 700, { to: 1600, attack: 0.06 })
@@ -359,8 +360,8 @@ class SoundEngine {
         ;[261.6, 329.6, 392, 523.25].forEach((f, i) => this.bubble(t + i * 0.07, f, 0.07, 0.6, { room: true }))
         return this.pad(t, 130.8, 0.04, 1.8)
       case 'tap':
-        // A barely-there dry click for buttons.
-        return this.noise(t, 0.014, 0.2, 1800, { band: 4 })
+        // A small dry click for buttons, a little under a cross's.
+        return this.noise(t, 0.02, 0.4, 1800, { band: 4 })
       case 'toggleOn':
         // Two small bubbles, low then high.
         this.bubble(t, 620, 0.05, 0.07)
