@@ -31,7 +31,7 @@ import { ratingFor } from './rating'
 import { appBuild, SLIPS_FOR_CROWNS } from './testMode'
 import { formatTime } from '../ui/format'
 import { startFinale, stopFinale } from './finale'
-import { regionCells } from '../engine/rules'
+import { neighbors8, regionCells } from '../engine/rules'
 import { dailyPuzzle, dateKey } from './daily'
 import { ENDLESS_SIZES, ENDLESS_TIERS, endlessPuzzle, randomSeed, unlockLevel, unlockedTiers, type EndlessTier } from './endless'
 import { walkthroughStep } from './walkthrough'
@@ -131,10 +131,13 @@ const SHIMMER_MS = 1400
  * Rows, columns and regions just resolved (units: rows, then columns, then
  * regions), for a quiet pulse. `skip`: cells a crown's sheen has, which sit
  * the pulse out, or their sheen would play again when the crown's ends.
+ * `squares`: crowns whose square was just crossed out, which sweeps.
  */
-const pulse = shallowRef<{ units: number[]; token: number; skip: number[] } | null>(null)
+const pulse = shallowRef<{ units: number[]; token: number; skip: number[]; squares: number[] } | null>(null)
 /** The units resolved as of the last change, so a pulse goes only to those just finished. */
 let resolved = new Set<number>()
+/** The crowns with their square crossed out as of the last change, likewise. */
+let squared = new Set<number>()
 /** Bumps on every board change; used to count a hint once per board state. */
 let boardVersion = 0
 let hintCountedAt = -1
@@ -317,15 +320,40 @@ function resolvedUnits(s: GameSession): Set<number> {
   return out
 }
 
-/** Pulses the units resolved since the last change, apart from `except` (a new crown's region, which has its own sheen). */
+/**
+ * Crowns whose square is crossed out by hand: every cell touching the crown
+ * is crossed out or missed. Only with auto-cross off, where the player does
+ * that crossing.
+ */
+function squaredCrowns(s: GameSession): Set<number> {
+  if (autoCrossOn.value) return new Set()
+  const marks = s.state.marks
+  return new Set(s.crownCells().filter((crown) => neighbors8(crown, s.size).every((c) => marks[c] === CROSS || marks[c] === MISS)))
+}
+
+/** Takes the board as it stands as the baseline, so only what's finished after this pulses. */
+function rebaseResolved(s: GameSession | null) {
+  resolved = s ? resolvedUnits(s) : new Set()
+  squared = s ? squaredCrowns(s) : new Set()
+}
+
+/**
+ * Pulses the units resolved and the crowns' squares crossed out since the last
+ * change, apart from `except` (a new crown's region, which has its own sheen,
+ * as does its square).
+ */
 function pulseResolved(s: GameSession, except: number | null) {
+  const n = s.size
   const now = resolvedUnits(s)
   const fresh = [...now].filter((u) => !resolved.has(u) && u !== except)
+  const nowSquared = squaredCrowns(s)
+  const squares = [...nowSquared].filter((c) => !squared.has(c) && 2 * n + s.puzzle.regions[c] !== except)
   resolved = now
+  squared = nowSquared
   // The winning move gets the win sequence instead.
-  if (!fresh.length || s.state.complete) return
+  if ((!fresh.length && !squares.length) || s.state.complete) return
   const token = ++shimmerToken
-  pulse.value = { units: fresh, token, skip: shimmer.value?.cells ?? [] }
+  pulse.value = { units: fresh, token, skip: shimmer.value?.cells ?? [], squares }
   // A new crown already sounds; a second note on top of it would clash.
   if (except === null) play('resolve')
   setTimeout(() => {
@@ -397,7 +425,7 @@ function changed(finished?: { except: number | null }) {
   hint.value = null
   const s = session.value
   if (s && finished) pulseResolved(s, finished.except)
-  else if (s) resolved = resolvedUnits(s)
+  else if (s) rebaseResolved(s)
   noteHandCrossing()
   scheduleTips()
   persist()
@@ -1255,11 +1283,11 @@ function showFreeHint(pattern: Pattern) {
 
 // A new board: tips come once it has settled, and only what's finished from here on pulses.
 watch(session, (s) => {
-  resolved = s ? resolvedUnits(s) : new Set()
+  rebaseResolved(s)
   scheduleTips()
 })
 // Switching auto-cross changes what counts as crossed out, without anything being finished.
-watch(autoCrossOn, () => session.value && (resolved = resolvedUnits(session.value)))
+watch(autoCrossOn, () => session.value && rebaseResolved(session.value))
 const crownCount = computed(() => session.value?.state.marks.filter((m) => m === CROWN).length ?? 0)
 const canUndo = computed(() => status.value === 'playing' && (session.value?.state.history.length ?? 0) > 0)
 /** Crowns still at stake on the current board. */

@@ -156,7 +156,9 @@ const COLUMN_STEP_MS = 60
 /**
  * The quiet pulse along a just-resolved row, column or region, through the
  * sheen: a row is one band sweeping along it, a column lights up cell by cell
- * from the top, and a region sweeps like a crown's sheen.
+ * from the top, and a region sweeps like a crown's sheen. A crown's square
+ * (the cells round it, cut off at the board's edge) sweeps as one box too, and
+ * keeps the cells it shares with a row or column pulsing at the same time.
  */
 const pulseView = computed(() => {
   const p = game.pulse.value
@@ -170,6 +172,12 @@ const pulseView = computed(() => {
       else if (u < 2 * n) cells.set(i * n + (u - n), { box: { x: 0, y: 0, w: 1, h: 1 }, delay: i * COLUMN_STEP_MS })
     }
     if (u >= 2 * n) puzzle.value.regions.forEach((id, c) => id === u - 2 * n && cells.set(c, { box: regionBoxes.value[c], delay: 0 }))
+  }
+  for (const crown of p.squares) {
+    const [r, c] = [Math.floor(crown / n), crown % n]
+    const [top, left] = [Math.max(r - 1, 0), Math.max(c - 1, 0)]
+    const [h, w] = [Math.min(r + 1, n - 1) - top + 1, Math.min(c + 1, n - 1) - left + 1]
+    for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) cells.set((top + y) * n + left + x, { box: { x, y, w, h }, delay: 0 })
   }
   for (const c of skip) cells.delete(c)
   return { token: p.token, cells }

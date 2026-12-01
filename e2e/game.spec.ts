@@ -6,6 +6,7 @@ import { endlessPuzzle, unlockLevel } from '../src/game/endless'
 import { dailyPuzzle, dateKey } from '../src/game/daily'
 import { walkthroughStep } from '../src/game/walkthrough'
 import { findHint } from '../src/engine/hints'
+import { neighbors8 } from '../src/engine/rules'
 
 const L1 = levelPuzzle(1)
 const row = (r: number) => Array.from({ length: L1.n }, (_, c) => r * L1.n + c)
@@ -145,6 +146,19 @@ test.describe('rules and progress', () => {
     await expect(cell(page, row[0]).locator('.sheen')).toHaveCount(0)
     await drag(page, row)
     for (const c of row) await expect(cell(page, c).locator('.sheen')).toHaveCount(1)
+  })
+
+  test("crossing out a crown's square by hand sweeps it", async ({ page }) => {
+    await openGame(page, { autoEliminate: false })
+    const crown = L1.solutionCells[0]
+    await doubleTap(page, crown)
+    await page.waitForTimeout(1600)
+    const square = neighbors8(crown, L1.n)
+    for (const c of square.slice(0, -1)) await tap(page, c)
+    await expect(crossIn(page, square.at(-2)!)).toHaveCount(1)
+    await expect(cell(page, crown).locator('.sheen')).toHaveCount(0)
+    await tap(page, square.at(-1)!)
+    for (const c of [crown, ...square]) await expect(cell(page, c).locator('.sheen')).toHaveCount(1)
   })
 
   test('hints explain a step and can be applied', async ({ page }) => {
