@@ -182,6 +182,16 @@ test.describe('rules and progress', () => {
     expect(await empty.count()).toBeLessThan(before)
   })
 
+  test('How to play goes back to Settings', async ({ page }) => {
+    await openGame(page)
+    await page.getByRole('button', { name: 'Settings' }).click()
+    await page.getByRole('button', { name: 'How to play' }).click()
+    await expect(page.getByRole('dialog', { name: 'How to play' })).toBeVisible()
+    await page.getByRole('button', { name: 'Back to Settings' }).click()
+    await expect(page.getByRole('dialog', { name: 'How to play' })).toBeHidden()
+    await expect(page.getByRole('dialog', { name: 'Settings' })).toBeVisible()
+  })
+
   test('region spacing is off by default and can be switched on', async ({ page }) => {
     await openGame(page)
     await expect(page.locator('.board.spaced')).toHaveCount(0)

@@ -47,6 +47,9 @@
         <circle cx="15" cy="7" r="2.2" fill="none" stroke="currentColor" stroke-width="2" />
         <circle cx="9" cy="17" r="2.2" fill="none" stroke="currentColor" stroke-width="2" />
       </symbol>
+      <symbol id="i-back" viewBox="0 0 24 24">
+        <path d="M15 5l-7 7 7 7" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" />
+      </symbol>
       <symbol id="i-close" viewBox="0 0 24 24">
         <path d="M6 6l12 12M18 6 6 18" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" />
       </symbol>

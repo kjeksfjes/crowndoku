@@ -6,10 +6,11 @@ import { sound } from '../game/audio'
 /**
  * Native <dialog>: a bottom sheet on phones, a centred card on wider screens.
  * The title row, and anything in the `pinned` slot, stays at the top while the
- * rest scrolls under it.
+ * rest scrolls under it. With `back` (the button's label), a back button
+ * before the title emits `back`, for a sheet opened from another.
  */
-const props = defineProps<{ open: boolean; title: string }>()
-const emit = defineEmits<{ close: [] }>()
+const props = defineProps<{ open: boolean; title: string; back?: string }>()
+const emit = defineEmits<{ close: []; back: [] }>()
 const el = ref<HTMLDialogElement | null>(null)
 /** Content has scrolled under the pinned top, which then shows a divider. */
 const scrolled = ref(false)
@@ -49,8 +50,11 @@ function onBackdrop(e: MouseEvent) {
     <div class="sheet-body" :style="{ '--pinned-h': `${pinnedHeight}px` }" @scroll.passive="onScroll">
       <div ref="top" class="sheet-top" :class="{ scrolled }">
         <header class="sheet-head">
+          <button v-if="back" type="button" class="round back" :aria-label="back" data-sound="none" @click="emit('back')">
+            <AppIcon name="back" />
+          </button>
           <h2 tabindex="-1" autofocus>{{ title }}</h2>
-          <button type="button" class="close" aria-label="Close" data-sound="none" @click="emit('close')">
+          <button type="button" class="round close" aria-label="Close" data-sound="none" @click="emit('close')">
             <AppIcon name="close" />
           </button>
         </header>
@@ -141,12 +145,13 @@ function onBackdrop(e: MouseEvent) {
 }
 h2 {
   outline: none;
+  flex: 1;
   margin: 0;
   font-size: 1.3rem;
   font-weight: 800;
   letter-spacing: -0.01em;
 }
-.close {
+.round {
   appearance: none;
   border: 0;
   background: var(--surface-2);
@@ -158,9 +163,12 @@ h2 {
   cursor: pointer;
   color: var(--ink-soft);
 }
-.close .app-icon {
+.round .app-icon {
   width: 18px;
   height: 18px;
+}
+.back {
+  margin-right: 12px;
 }
 @media (min-width: 640px) {
   .sheet {

@@ -62,6 +62,11 @@ function closeHowTo() {
   howToOpen.value = false
 }
 
+function backToSettings() {
+  howToOpen.value = false
+  settingsOpen.value = true
+}
+
 function playGuided() {
   howToOpen.value = false
   actions.playGuided()
@@ -158,7 +163,7 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKeydown))
   />
   <LevelList :open="levelsOpen" @close="levelsOpen = false" />
   <FullScreenSwipe />
-  <HowToPlay :open="howToOpen" @close="closeHowTo" @guided="playGuided" />
+  <HowToPlay :open="howToOpen" @close="closeHowTo" @back="backToSettings" @guided="playGuided" />
   <CompletionCard
     v-if="status === 'complete' && game.lastCompletion.value"
     :record="game.lastCompletion.value"

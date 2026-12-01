@@ -5,7 +5,7 @@ import { PALETTE, regionColor } from '../ui/palette'
 import { capitalize, inputWords } from '../ui/inputWords'
 
 defineProps<{ open: boolean }>()
-const emit = defineEmits<{ close: []; guided: [] }>()
+const emit = defineEmits<{ close: []; back: []; guided: [] }>()
 
 const color = (name: string) => regionColor(PALETTE.findIndex((p) => p.name === name))
 /** Demo tiles in region colours, so they match the board in either theme. */
@@ -36,7 +36,7 @@ const GESTURES: { kind: 'tap' | 'drag' | 'double'; color: string; marks: ('cross
 </script>
 
 <template>
-  <SheetDialog :open="open" title="How to play" @close="emit('close')">
+  <SheetDialog :open="open" title="How to play" back="Back to Settings" @close="emit('close')" @back="emit('back')">
     <p class="lead">Fill the board with crowns. Three rules decide where they go:</p>
     <ul class="rules">
       <li v-for="rule in RULES" :key="rule.text">

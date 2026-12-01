@@ -1,5 +1,5 @@
 <script setup lang="ts">
-defineProps<{ name: 'cross' | 'undo' | 'hint' | 'settings' | 'close' }>()
+defineProps<{ name: 'cross' | 'undo' | 'hint' | 'settings' | 'close' | 'back' }>()
 </script>
 
 <template>
