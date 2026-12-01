@@ -1,6 +1,6 @@
 import { expect, test } from '@playwright/test'
 import { AUTO_CROSS_LEVEL } from '../src/game/autoCross'
-import { autoCrossIn, cell, crossIn, crownIn, doubleTap, drag, levelPuzzle, openGame, STORAGE_KEY, tap } from './helpers'
+import { autoCrossIn, cell, crossIn, crownIn, doubleTap, drag, hold, levelPuzzle, openGame, STORAGE_KEY, tap } from './helpers'
 import { generatePuzzle } from '../src/engine/generator'
 import { endlessPuzzle, unlockLevel } from '../src/game/endless'
 import { dailyPuzzle, dateKey } from '../src/game/daily'
@@ -156,8 +156,11 @@ test.describe('rules and progress', () => {
     const square = neighbors8(crown, L1.n)
     for (const c of square.slice(0, -1)) await tap(page, c)
     await expect(crossIn(page, square.at(-2)!)).toHaveCount(1)
+    // The last cross lands on the press; the sweep waits for the lift.
+    const lift = await hold(page, square.at(-1)!)
+    await expect(crossIn(page, square.at(-1)!)).toHaveCount(1)
     await expect(cell(page, crown).locator('.sheen')).toHaveCount(0)
-    await tap(page, square.at(-1)!)
+    await lift()
     for (const c of [crown, ...square]) await expect(cell(page, c).locator('.sheen')).toHaveCount(1)
   })
 

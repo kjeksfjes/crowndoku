@@ -138,6 +138,14 @@ const pulse = shallowRef<{ units: number[]; token: number; skip: number[]; squar
 let resolved = new Set<number>()
 /** The crowns with their square crossed out as of the last change, likewise. */
 let squared = new Set<number>()
+/** A press held at least this long (ms) gets the release note when it lifts. */
+const RELEASE_HOLD_MS = 200
+/**
+ * A press on the board, from pointer-down to lift. Its pulse waits for the
+ * lift (`pulse`: the move's `except`, once it finished something), and the
+ * lift sounds when the press marked cells (`marked`) and was held or dragged.
+ */
+let press: { at: number; marked: boolean; dragged: boolean; pulse: { except: number | null } | null } | null = null
 /** Bumps on every board change; used to count a hint once per board state. */
 let boardVersion = 0
 let hintCountedAt = -1
@@ -354,8 +362,6 @@ function pulseResolved(s: GameSession, except: number | null) {
   if ((!fresh.length && !squares.length) || s.state.complete) return
   const token = ++shimmerToken
   pulse.value = { units: fresh, token, skip: shimmer.value?.cells ?? [], squares }
-  // A new crown already sounds; a second note on top of it would clash.
-  if (except === null) play('resolve')
   setTimeout(() => {
     if (pulse.value?.token === token) pulse.value = null
   }, SHIMMER_MS + 60 * s.size)
@@ -376,6 +382,7 @@ function startShimmer(s: GameSession, crown: number) {
 function resetLevelFeedback() {
   shimmer.value = null
   pulse.value = null
+  press = null
   tip.value = null
   stopFinale()
 }
@@ -418,13 +425,15 @@ function lockedFeedback(s: GameSession, cell: number) {
 
 /**
  * After every board change. `finished`: the move was the player's own
- * crossing or crown, so units it resolved get a pulse (all but `except`).
+ * crossing or crown, so units it resolved get a pulse (all but `except`),
+ * on the lift when it came from a press.
  */
 function changed(finished?: { except: number | null }) {
   boardVersion++
   hint.value = null
   const s = session.value
-  if (s && finished) pulseResolved(s, finished.except)
+  if (s && finished && press) press.pulse = { except: press.pulse?.except ?? finished.except }
+  else if (s && finished) pulseResolved(s, finished.except)
   else if (s) rebaseResolved(s)
   noteHandCrossing()
   scheduleTips()
@@ -728,6 +737,7 @@ export const actions = {
     if (result === 'ignored') return
     tapHaptic()
     play(result === 'crossed' ? 'cross' : 'erase')
+    if (press) press.marked = true
     changed({ except: null })
   },
 
@@ -753,6 +763,7 @@ export const actions = {
     if (!s) return
     s.beginDrag(cell)
     sound.startDrag(tickedCell === cell)
+    if (press) press.dragged = true
   },
 
   dragEnter(cell: number) {
@@ -763,7 +774,25 @@ export const actions = {
 
   dragEnd() {
     const s = session.value
-    if (s?.endDrag()) changed({ except: null })
+    if (!s?.endDrag()) return
+    if (press) press.marked = true
+    changed({ except: null })
+  },
+
+  /** A press on the board begins (before its tap). */
+  press() {
+    press = { at: performance.now(), marked: false, dragged: false, pulse: null }
+  },
+
+  /** The press lifted: a held or dragged one that marked cells sounds, then what it finished pulses. */
+  release() {
+    const p = press
+    press = null
+    const s = session.value
+    // The winning move gets the win sequence instead.
+    if (!p || !s || s.state.complete) return
+    if (p.marked && (p.dragged || performance.now() - p.at >= RELEASE_HOLD_MS)) play('release')
+    if (p.pulse) pulseResolved(s, p.pulse.except)
   },
 
   undo() {

@@ -266,6 +266,8 @@ const recognizer = new GestureRecognizer(
     dragStart: (cell) => actions.dragStart(cell),
     dragEnter: (cell) => actions.dragEnter(cell),
     dragEnd: () => actions.dragEnd(),
+    press: () => actions.press(),
+    release: () => actions.release(),
   },
   cellAt,
 )
@@ -296,7 +298,11 @@ function onPointerMove(e: PointerEvent) {
 const onPointerUp = (e: PointerEvent) => recognizer.up(e)
 const onPointerCancel = (e: PointerEvent) => recognizer.cancel(e)
 
-onBeforeUnmount(() => recognizer.isActive && actions.dragEnd())
+onBeforeUnmount(() => {
+  if (!recognizer.isActive) return
+  actions.dragEnd()
+  actions.release()
+})
 
 // ---- keyboard ----
 function focusCell(cell: number) {

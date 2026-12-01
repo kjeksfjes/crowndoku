@@ -61,6 +61,23 @@ export async function doubleTap(page: Page, index: number) {
   }
 }
 
+/** Presses a cell and keeps it held; the returned function lifts. Touch uses real CDP touch events. */
+export async function hold(page: Page, index: number): Promise<() => Promise<void>> {
+  const box = (await cell(page, index).boundingBox())!
+  const [x, y] = [box.x + box.width / 2, box.y + box.height / 2]
+  if (isTouch(page)) {
+    const cdp = await page.context().newCDPSession(page)
+    await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x, y, id: 1 }] })
+    return async () => {
+      await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] })
+      await cdp.detach()
+    }
+  }
+  await page.mouse.move(x, y)
+  await page.mouse.down()
+  return () => page.mouse.up()
+}
+
 /** Drags across cells by their centres. Touch uses real CDP touch events. */
 export async function drag(page: Page, cells: number[]) {
   const points = []

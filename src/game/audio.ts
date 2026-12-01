@@ -23,7 +23,7 @@ export type SoundName =
   | 'undo'
   | 'hint'
   | 'region'
-  | 'resolve'
+  | 'release'
   | 'complete'
   | 'rate'
   // Controls outside the board: quieter, from the same wood and felt.
@@ -353,7 +353,8 @@ class SoundEngine {
         return this.bubble(t, 659.3, 0.08, 0.35, { room: true })
       case 'region':
         return this.bubble(t, 261.6, 0.07, 0.4, { room: true })
-      case 'resolve':
+      case 'release':
+        // A press held or dragged, let go.
         return this.bubble(t, 392, 0.05, 0.35, { room: true })
       case 'complete':
         // C major rising in bubbles (C4 E4 G4 C5) over a soft low C.
@@ -408,8 +409,8 @@ class SoundEngine {
       case 'region':
         // A quiet low note under the region's sheen.
         return this.mallet(t, 261.6, 0.06, 0.6, 0.015)
-      case 'resolve':
-        // A row, column or region finished: a soft note, quieter than a crown's.
+      case 'release':
+        // A press held or dragged, let go: a soft note.
         return this.mallet(t, 392, 0.045, 0.5, 0.015)
       case 'complete':
         // A warm C major chord (C3 C4 E4 G4) that fades in and darkens.

@@ -165,3 +165,28 @@ describe('GestureRecognizer with actOnRelease', () => {
     expect(log).toEqual([])
   })
 })
+
+describe('GestureRecognizer press and release', () => {
+  it('brackets a gesture: press before its first action, release after its last', () => {
+    for (const actOnRelease of [false, true]) {
+      const log: string[] = []
+      const g = new GestureRecognizer(
+        {
+          tap: (c) => log.push(`tap ${c}`),
+          doubleTap: (c) => log.push(`double ${c}`),
+          dragStart: (c) => log.push(`start ${c}`),
+          dragEnter: (c) => log.push(`enter ${c}`),
+          dragEnd: () => log.push('end'),
+          press: () => log.push('press'),
+          release: () => log.push('release'),
+        },
+        cellAt,
+        { actOnRelease },
+      )
+      g.down({ pointerId: 1, ...centre(0), time: 0 })
+      g.move({ pointerId: 1, ...centre(1), time: 16 })
+      g.up({ pointerId: 1 })
+      expect(log).toEqual(['press', 'tap 0', 'start 0', 'enter 1', 'end', 'release'])
+    }
+  })
+})

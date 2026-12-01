@@ -10,6 +10,8 @@
  * - Moving into another cell (past a small slop distance) turns the gesture
  *   into a drag. Fast moves are sampled along the segment so no cell is skipped.
  * - Only one pointer is tracked at a time; extra fingers are ignored.
+ * - `press` and `release` bracket every gesture: before its first action, and
+ *   after its last one on lift (or cancel).
  *
  * It knows nothing about the DOM: positions are board-local pixels and
  * `cellAt` maps them to a cell index (or null outside the grid).
@@ -22,6 +24,10 @@ export interface GestureHandlers {
   dragStart(cell: number): void
   dragEnter(cell: number): void
   dragEnd(): void
+  /** A gesture begins, before its tap or double tap fires. */
+  press?(): void
+  /** The gesture is over: the pointer lifted, after any action it fired. */
+  release?(): void
 }
 
 export interface GestureOptions {
@@ -105,6 +111,7 @@ export class GestureRecognizer {
     }
     // Double-tap timing always runs press to press, whenever the action fires.
     this.lastTap = isDouble ? null : { cell, x: p.x, y: p.y, time: p.time }
+    this.handlers.press?.()
     if (this.options.actOnRelease) this.active.pending = isDouble ? 'double' : 'tap'
     else this.fire(isDouble ? 'double' : 'tap', cell)
     return true
@@ -147,6 +154,7 @@ export class GestureRecognizer {
     this.active = null
     if (a.pending) this.fire(a.pending, a.startCell)
     if (a.dragging) this.handlers.dragEnd()
+    this.handlers.release?.()
   }
 
   /**
