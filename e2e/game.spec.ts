@@ -398,6 +398,8 @@ test.describe('daily puzzle', () => {
       await page.getByTestId('daily-card').click()
       await expect(page.locator('.cell')).toHaveCount(puzzle.size ** 2)
     }
+    // With the dev tools, for resetting the daily at the end.
+    await page.addInitScript(() => localStorage.setItem('crowndoku:dev', '1'))
     await openGame(page)
     await expect(page.getByTestId('levels-dot')).toBeVisible()
     await openDaily()
