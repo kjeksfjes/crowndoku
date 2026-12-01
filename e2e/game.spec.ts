@@ -659,6 +659,55 @@ test.describe('test mode', () => {
     await expect(bar.getByTestId('test-level')).toHaveValue(String(solved))
   })
 
+  test('a jump plays as a player at that level, and switching off brings the save back', async ({ page }) => {
+    await page.addInitScript((key) => {
+      if (sessionStorage.getItem('planted')) return
+      sessionStorage.setItem('planted', '1')
+      localStorage.setItem('crowndoku:dev', '1')
+      const completed = [{ level: 1, timeMs: 60000, mistakes: 1, hints: 0 }]
+      localStorage.setItem(key, JSON.stringify({ v: 1, level: 2, completed, settings: { seenIntro: true, sound: false }, tips: { patterns: [], autoCross: true, install: true } }))
+    }, STORAGE_KEY)
+    await page.goto('/')
+    await page.locator('.cell').first().waitFor()
+    await page.getByRole('button', { name: 'Settings' }).click()
+    await page.getByTestId('test-mode').check()
+    await page.getByRole('button', { name: 'Close' }).click()
+    const bar = page.getByTestId('test-bar')
+    const jump = async (n: number) => {
+      await bar.getByTestId('test-level').fill(String(n))
+      await bar.getByTestId('test-level').press('Enter')
+      await expect(page.getByTestId('level')).toHaveText(String(n))
+    }
+    const levels = async (check: () => Promise<void>) => {
+      await page.getByRole('button', { name: /^Levels/ }).click()
+      await check()
+      await page.getByRole('button', { name: 'Close' }).click()
+    }
+    // Past Medium's first level: everything before solved with 3 crowns, Endless Medium open.
+    const medium = unlockLevel('medium') + 1
+    await jump(medium)
+    await levels(async () => {
+      await expect(page.getByRole('button', { name: /^Level 1, \w+, 3 of 3 crowns/ })).toBeVisible()
+      await expect(page.getByRole('button', { name: new RegExp(`^Level ${medium - 1}, \\w+, 3 of 3 crowns`) })).toBeVisible()
+      await page.getByRole('tab', { name: /Endless/ }).click()
+      await expect(page.getByRole('button', { name: 'Play Endless Medium' })).toBeVisible()
+    })
+    // Back again: what came after is gone, and no tier is open yet.
+    await jump(3)
+    await levels(async () => {
+      await expect(page.getByRole('button', { name: /^Level 4, \w+, \d of 3 crowns/ })).toHaveCount(0)
+      await expect(page.getByRole('tab', { name: /Endless/ })).toHaveCount(0)
+    })
+    // Off: the page reloads with the save as it was.
+    await page.getByRole('button', { name: 'Settings' }).click()
+    await page.getByTestId('test-mode').uncheck()
+    await expect(page.getByTestId('level')).toHaveText('2')
+    await expect(page.getByTestId('test-bar')).toHaveCount(0)
+    await levels(async () => {
+      await expect(page.getByRole('button', { name: /^Level 1, \w+, 2 of 3 crowns/ })).toBeVisible()
+    })
+  })
+
   test("the tip overview opens a tip's first level at the step that needs it", async ({ page }) => {
     await page.addInitScript((key) => {
       if (sessionStorage.getItem('planted')) return

@@ -235,7 +235,7 @@ function doReset() {
       <label class="row">
         <span class="row-text">
           <span class="row-title">Test mode</span>
-          <span class="row-sub">Tools for testing: a level stepper and instant solves on the board, and more below.</span>
+          <span class="row-sub">Tools for testing: a level stepper and instant solves on the board, and more below. A jump plays as a player who just got there. Your own progress is set aside and comes back when you switch this off.</span>
         </span>
         <input v-model="testMode" type="checkbox" role="switch" class="switch" data-testid="test-mode" />
       </label>

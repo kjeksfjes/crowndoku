@@ -20,6 +20,8 @@ const STORAGE_KEY = 'crowndoku:save'
 const RESET_KEY = 'crowndoku:reset'
 /** A save brought from elsewhere (Paste progress), taken in as the next page starts. */
 const IMPORT_KEY = 'crowndoku:import'
+/** The save as it was when test mode was switched on, put back once it's off. */
+const PRE_TEST_KEY = 'crowndoku:pre-test'
 const SAVE_VERSION = 1
 
 /** Follow the device's light or dark appearance, or pin one. */
@@ -253,8 +255,12 @@ export function parseSave(json: string | null): SaveData {
   }
 }
 
-/** localStorage can throw (private mode, quota, disabled storage). The game must still run. */
-export function loadSave(): SaveData {
+/**
+ * localStorage can throw (private mode, quota, disabled storage). The game must
+ * still run. Out of test mode (`inTest` false), a save set aside when it was
+ * switched on is put back first.
+ */
+export function loadSave(inTest: boolean): SaveData {
   let json: string | null = null
   try {
     if (sessionStorage.getItem(RESET_KEY)) {
@@ -265,6 +271,11 @@ export function loadSave(): SaveData {
     if (incoming) {
       sessionStorage.removeItem(IMPORT_KEY)
       localStorage.setItem(STORAGE_KEY, incoming)
+    }
+    const beforeTest = localStorage.getItem(PRE_TEST_KEY)
+    if (beforeTest !== null && !inTest) {
+      localStorage.setItem(STORAGE_KEY, beforeTest)
+      localStorage.removeItem(PRE_TEST_KEY)
     }
     json = localStorage.getItem(STORAGE_KEY)
   } catch (e) {
@@ -293,6 +304,25 @@ export function requestReset() {
  */
 export function requestImport(data: SaveData) {
   sessionStorage.setItem(IMPORT_KEY, JSON.stringify(data))
+}
+
+/** Test mode is switched on: the stored save is set aside until it's off again (loadSave). */
+export function setSaveAsideForTest() {
+  try {
+    const json = localStorage.getItem(STORAGE_KEY)
+    if (json !== null) localStorage.setItem(PRE_TEST_KEY, json)
+  } catch (e) {
+    console.warn('Could not set the save aside for test mode.', e)
+  }
+}
+
+/** A save is set aside for test mode, to be put back when it's switched off. */
+export function hasSaveAsideForTest(): boolean {
+  try {
+    return localStorage.getItem(PRE_TEST_KEY) !== null
+  } catch {
+    return false
+  }
 }
 
 /** The stored save as it stands, unparsed (null when there is none or storage is unavailable). */

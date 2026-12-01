@@ -1,5 +1,6 @@
 import { ref, watch } from 'vue'
 import { TWO_CROWN_SLIPS } from './rating'
+import { hasSaveAsideForTest } from './persistence'
 
 /**
  * Dev tools, in any build: Settings shows the Test mode switch and the dev
@@ -26,6 +27,8 @@ export const devTools = loadDevTools()
 /**
  * Test mode, with the dev tools: tools for testers (a level stepper, instant
  * solves, resetting one-time things, a bug report). Kept like the dev tools.
+ * The save is set aside while it's on (the store does that as it switches
+ * on); switching it off reloads, and the reload puts the save back.
  */
 const KEY = 'crowndoku:test'
 
@@ -46,6 +49,7 @@ watch(testMode, (on) => {
   } catch (e) {
     console.warn('Could not save test mode.', e)
   }
+  if (!on && hasSaveAsideForTest()) location.reload()
 })
 
 /** Crowns to earn → mistakes to make before an instant solve (rating.ts). */

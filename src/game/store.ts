@@ -13,6 +13,7 @@ import {
   writeSave,
   requestImport,
   requestReset,
+  setSaveAsideForTest,
   type ActiveSave,
   type CompletedLevel,
   type DailyActive,
@@ -28,7 +29,7 @@ import { loadCustom, loadLevel, prefetchCustom, prefetchLevel } from '../worker/
 import type { GenerateResult } from '../engine/generator'
 import type { CustomPuzzle } from './levels'
 import { ratingFor } from './rating'
-import { appBuild, SLIPS_FOR_CROWNS } from './testMode'
+import { appBuild, SLIPS_FOR_CROWNS, testMode } from './testMode'
 import { formatTime } from '../ui/format'
 import { startFinale, stopFinale } from './finale'
 import { neighbors8, regionCells } from '../engine/rules'
@@ -39,7 +40,7 @@ import { inputWords } from '../ui/inputWords'
 import { copyText, readText } from '../ui/clipboard'
 import { adoptProgressFromUrl, progressCode, saveFromCode, setProgressInUrl } from './transfer'
 import { canPromptInstall, installable, installed, isIos, promptInstall } from './install'
-import { PATTERN_TECHNIQUE, PATTERN_TIPS, patternsFromTechniques, TIP_PATTERNS } from './tips'
+import { PATTERN_FIRST_LEVEL, PATTERN_TECHNIQUE, PATTERN_TIPS, patternsFromTechniques, TIP_PATTERNS } from './tips'
 import { AUTO_CROSS_LEVEL } from './autoCross'
 
 /**
@@ -54,7 +55,7 @@ const ERROR_FLASH_MS = 900
 
 // An installed app opened from a link carrying progress takes it in first.
 adoptProgressFromUrl(installed)
-const saved = loadSave()
+const saved = loadSave(testMode.value)
 
 export const settings = reactive<Settings>({ ...saved.settings })
 const progress = reactive({ level: saved.level, completed: saved.completed })
@@ -910,8 +911,11 @@ export const actions = {
   jumpToLevel(n: number) {
     // Back before auto-cross opens: off, as for a player who hasn't got there.
     if (n <= AUTO_CROSS_LEVEL) settings.autoEliminate = false
-    const passed = ENDLESS_TIERS.filter((t) => unlockLevel(t) < n)
-    endlessProgress.unlocked = ENDLESS_TIERS.filter((t) => passed.includes(t) || endlessProgress.unlocked.includes(t))
+    if (testMode.value) becomePlayerAt(n)
+    else {
+      const passed = ENDLESS_TIERS.filter((t) => unlockLevel(t) < n)
+      endlessProgress.unlocked = ENDLESS_TIERS.filter((t) => passed.includes(t) || endlessProgress.unlocked.includes(t))
+    }
     sandboxStash = null
     return startLevel(n)
   },
@@ -1183,6 +1187,39 @@ const guideCard = computed<Card | null>(() => {
     finish: [{ label: "Let's go", primary: true, run: () => actions.finishWalkthrough() }],
   }
   return { id: g.id, message: g.message, actions: buttons[g.id] ?? [skip] }
+})
+
+// ---- test mode ----
+/** A test-mode jump's time for a level the tester never solved: 100:00, plainly made up. */
+const STAND_IN_TIME_MS = 100 * 60_000
+
+/**
+ * Test mode: the state of a player who has just reached level n. Every level
+ * before it solved with 3 crowns (in the time it took, if the tester solved
+ * it, else STAND_IN_TIME_MS), none from n on; the Endless tiers those levels
+ * open, and only those; and the tips such a player has had: each pattern's
+ * whose first level is behind them, and auto-cross's once it has opened.
+ * The save is set aside while test mode is on, so this is undone after.
+ */
+function becomePlayerAt(n: number) {
+  const times = new Map(progress.completed.map((c) => [c.level, c.timeMs]))
+  progress.completed = Array.from({ length: n - 1 }, (_, i) => ({ level: i + 1, timeMs: times.get(i + 1) ?? STAND_IN_TIME_MS, mistakes: 0, hints: 0 }))
+  const tiers = unlockedTiers(progress.completed.map((c) => c.level))
+  endlessProgress.unlocked = tiers
+  endlessProgress.seen = endlessProgress.seen.filter((t) => tiers.includes(t))
+  endlessProgress.active = endlessProgress.active.filter((a) => tiers.includes(a.tier))
+  endlessProgress.stats = Object.fromEntries(Object.entries(endlessProgress.stats).filter(([t]) => tiers.includes(t as EndlessTier)))
+  tips.patterns = TIP_PATTERNS.filter((p) => PATTERN_FIRST_LEVEL[p]! < n)
+  tips.autoCross = n > AUTO_CROSS_LEVEL
+  autoCrossDueOn = null
+  tip.value = null
+}
+
+// Switched on: the save as it stands is set aside, to be put back once it's off.
+watch(testMode, (on) => {
+  if (!on) return
+  persist()
+  setSaveAsideForTest()
 })
 
 // ---- one-time tips ----
