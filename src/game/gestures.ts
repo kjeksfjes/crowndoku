@@ -9,6 +9,9 @@
  *   the consumer rolls back the provisional cross from the first tap.
  * - Moving into another cell (past a small slop distance) turns the gesture
  *   into a drag. Fast moves are sampled along the segment so no cell is skipped.
+ * - A drag whose second cell shares the start cell's row or column keeps to
+ *   that line: the pointer is projected onto it, so a finger drifting off
+ *   the line (or off the board) still marks the line's cells.
  * - Only one pointer is tracked at a time; extra fingers are ignored.
  * - `press` and `release` bracket every gesture: before its first action, and
  *   after its last one on lift (or cancel).
@@ -68,6 +71,8 @@ interface Active {
   secondTap: boolean
   /** With actOnRelease: the press's tap/double tap, not yet fired. */
   pending: 'tap' | 'double' | null
+  /** The line a drag keeps to, set as it enters its second cell ('free' when that was diagonal). */
+  lock: 'row' | 'column' | 'free' | null
 }
 
 export class GestureRecognizer {
@@ -108,6 +113,7 @@ export class GestureRecognizer {
       dragging: false,
       secondTap: isDouble,
       pending: null,
+      lock: null,
     }
     // Double-tap timing always runs press to press, whenever the action fires.
     this.lastTap = isDouble ? null : { cell, x: p.x, y: p.y, time: p.time }
@@ -131,7 +137,11 @@ export class GestureRecognizer {
     const steps = Math.max(1, Math.ceil(dist / 4))
     for (let i = 1; i <= steps; i++) {
       const t = i / steps
-      const cell = this.cellAt(a.lastX + (p.x - a.lastX) * t, a.lastY + (p.y - a.lastY) * t)
+      const x = a.lastX + (p.x - a.lastX) * t
+      const y = a.lastY + (p.y - a.lastY) * t
+      // On a locked line, only the position along it counts. The press point
+      // lies in the start cell, so its x or y stays within that line.
+      const cell = a.lock === 'row' ? this.cellAt(x, a.startY) : a.lock === 'column' ? this.cellAt(a.startX, y) : this.cellAt(x, y)
       if (cell === null || cell === a.lastCell) continue
       if (!a.dragging) {
         a.dragging = true
@@ -140,6 +150,9 @@ export class GestureRecognizer {
         if (a.pending) this.fire(a.pending, a.startCell)
         a.pending = null
         this.handlers.dragStart(a.startCell)
+        // The second cell decides the line: it is in the start cell's row if
+        // the point moved back to the start's height lands on it, and so on.
+        a.lock = this.cellAt(x, a.startY) === cell ? 'row' : this.cellAt(a.startX, y) === cell ? 'column' : 'free'
       }
       a.lastCell = cell
       this.handlers.dragEnter(cell)

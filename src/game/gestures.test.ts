@@ -190,3 +190,37 @@ describe('GestureRecognizer press and release', () => {
     }
   })
 })
+
+describe('GestureRecognizer drag lock', () => {
+  const at = (cell: number, dx = 0, dy = 0) => ({ pointerId: 1, x: centre(cell).x + dx, y: centre(cell).y + dy, time: 0 })
+
+  it("keeps to the row its first two cells share, though the finger drifts off it or the board", () => {
+    const { g, log } = setup()
+    g.down(at(5))
+    g.move(at(6))
+    // Down into the next row, then below the board, while moving right.
+    g.move(at(7, 0, 30))
+    g.move(at(8, 0, 200))
+    g.up({ pointerId: 1 })
+    expect(log).toEqual(['tap 5', 'start 5', 'enter 6', 'enter 7', 'enter 8', 'end'])
+  })
+
+  it('keeps to a column the same way', () => {
+    const { g, log } = setup()
+    g.down(at(1))
+    g.move(at(6))
+    g.move(at(11, 30, 0))
+    g.up({ pointerId: 1 })
+    expect(log).toEqual(['tap 1', 'start 1', 'enter 6', 'enter 11', 'end'])
+  })
+
+  it('stays free when the second cell is diagonal', () => {
+    const { g, log } = setup()
+    g.down(at(0))
+    g.move(at(6))
+    g.move(at(7))
+    g.move(at(12))
+    g.up({ pointerId: 1 })
+    expect(log).toEqual(['tap 0', 'start 0', 'enter 6', 'enter 7', 'enter 12', 'end'])
+  })
+})
