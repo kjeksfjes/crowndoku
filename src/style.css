@@ -23,7 +23,7 @@
   --line: light-dark(rgba(84, 60, 38, 0.12), rgba(255, 240, 220, 0.1));
   /* Crossed-out tiles keep this much of their colour, the rest fading toward
      the tray, so open cells stand out (BoardCell, HowToPlay). Dark mode keeps
-     more (below): fading toward its near-black tray drains colour fast. */
+     all of it (below): fading toward its near-black tray only darkens them. */
   --crossed-keep: 62%;
   /* Crosses on tiles (BoardCell, HowToPlay): soft brown in light mode, a warm
      white on dark mode's mid-tone tiles. Misses, the error flash and hint
@@ -78,11 +78,11 @@
 /* Values light-dark() can't switch, for the dark scheme: the device's unless light is pinned, or pinned dark. */
 @media (prefers-color-scheme: dark) {
   :root:not([data-theme='light']) {
-    --crossed-keep: 92%;
+    --crossed-keep: 100%;
   }
 }
 :root[data-theme='dark'] {
-  --crossed-keep: 92%;
+  --crossed-keep: 100%;
 }
 
 *,
