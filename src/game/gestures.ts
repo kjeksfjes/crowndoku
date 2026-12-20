@@ -27,6 +27,11 @@ export interface GestureHandlers {
   dragStart(cell: number): void
   dragEnter(cell: number): void
   dragEnd(): void
+  /**
+   * The drag keeps to the start cell's row or column from here on, heading
+   * from `from` toward `to` (the second cell). Not fired for a free drag.
+   */
+  lock?(line: 'row' | 'column', from: number, to: number): void
   /** A gesture begins, before its tap or double tap fires. */
   press?(): void
   /** The gesture is over: the pointer lifted, after any action it fired. */
@@ -153,6 +158,7 @@ export class GestureRecognizer {
         // The second cell decides the line: it is in the start cell's row if
         // the point moved back to the start's height lands on it, and so on.
         a.lock = this.cellAt(x, a.startY) === cell ? 'row' : this.cellAt(a.startX, y) === cell ? 'column' : 'free'
+        if (a.lock !== 'free') this.handlers.lock?.(a.lock, a.startCell, cell)
       }
       a.lastCell = cell
       this.handlers.dragEnter(cell)

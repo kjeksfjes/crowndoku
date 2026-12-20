@@ -41,7 +41,7 @@ The workflow can also be run by hand from the Actions tab to redeploy without a 
 | Input | Action |
 | --- | --- |
 | Tap / click | Toggle a cross (✕) on a cell |
-| Drag | Cross out every cell you pass (starting on a ✕ erases instead). A drag that starts along a row or column keeps to it, even if your finger drifts |
+| Drag | Cross out every cell you pass (starting on a ✕ erases instead). A drag that starts along a row or column keeps to it, even if your finger drifts, and faded crosses show the empty cells ahead of it |
 | Double-tap / double-click | Place a crown |
 | Arrow keys, Space/X, Enter/C, Backspace | Keyboard play on the board |
 | Ctrl/⌘+Z or U, H | Undo, hint |

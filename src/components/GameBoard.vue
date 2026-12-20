@@ -242,6 +242,7 @@ const cells = computed(() => {
       innerCorners: innerCorners.value[cell],
       topTrims: topTrims.value[cell],
       ...sheenFor(cell),
+      ghost: mark === 'empty' && ghostAt(cell),
     }
   })
 })
@@ -256,6 +257,21 @@ const cellAt = (x: number, y: number): number | null => {
   return r >= 0 && r < n && c >= 0 && c < n ? r * n + c : null
 }
 
+/**
+ * The row or column a crossing drag keeps to, from its start cell and which
+ * way it heads (+1 or -1). The empty cells ahead show faded crosses until the lift.
+ */
+const lockedLine = ref<{ line: 'row' | 'column'; from: number; step: number } | null>(null)
+
+function ghostAt(cell: number): boolean {
+  const l = lockedLine.value
+  if (!l || complete.value) return false
+  const n = size.value
+  const [line, along] = l.line === 'row' ? [Math.floor(cell / n), cell % n] : [cell % n, Math.floor(cell / n)]
+  const [startLine, startAlong] = l.line === 'row' ? [Math.floor(l.from / n), l.from % n] : [l.from % n, Math.floor(l.from / n)]
+  return line === startLine && (along - startAlong) * l.step > 0
+}
+
 const recognizer = new GestureRecognizer(
   {
     tap: (cell) => {
@@ -266,8 +282,15 @@ const recognizer = new GestureRecognizer(
     dragStart: (cell) => actions.dragStart(cell),
     dragEnter: (cell) => actions.dragEnter(cell),
     dragEnd: () => actions.dragEnd(),
+    lock: (line, from, to) => {
+      // An erasing drag (one started on a cross) has nothing ahead to preview.
+      if (game.session.value?.dragMode === 'cross') lockedLine.value = { line, from, step: to > from ? 1 : -1 }
+    },
     press: () => actions.press(),
-    release: () => actions.release(),
+    release: () => {
+      lockedLine.value = null
+      actions.release()
+    },
   },
   cellAt,
 )
@@ -390,6 +413,7 @@ function onKeydown(e: KeyboardEvent) {
             :sheen-key="item.sheenKey"
             :sheen-delay="item.sheenDelay"
             :region-box="item.regionBox"
+            :ghost="item.ghost"
           />
         </div>
       </div>
