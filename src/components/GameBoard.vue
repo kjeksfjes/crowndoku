@@ -266,6 +266,7 @@ const recognizer = new GestureRecognizer(
     dragStart: (cell) => actions.dragStart(cell),
     dragEnter: (cell) => actions.dragEnter(cell),
     dragEnd: () => actions.dragEnd(),
+    lock: () => actions.dragLock(),
     press: () => actions.press(),
     release: () => actions.release(),
   },

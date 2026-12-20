@@ -118,6 +118,38 @@ describe('GameSession', () => {
     expect(s.state.marks.every((m) => m === EMPTY)).toBe(true)
   })
 
+  it('pulling back along a straight drag undoes its marks, down to the start', () => {
+    const s = make()
+    s.tap(3) // a cross from before the drag
+    s.tap(1)
+    s.beginDrag(1)
+    s.lockDrag()
+    for (const c of [2, 3, 4]) s.dragOver(c)
+    expect(s.dragOver(3)).toBe('unmarked')
+    expect([1, 2, 3, 4].map((c) => s.state.marks[c])).toEqual([CROSS, CROSS, CROSS, EMPTY])
+    s.dragOver(2)
+    s.dragOver(1)
+    expect([1, 2, 3].map((c) => s.state.marks[c])).toEqual([CROSS, EMPTY, CROSS])
+    // Past the start, the band flips to that side.
+    expect(s.dragOver(0)).toBe('marked')
+    s.endDrag()
+    expect([0, 1, 2, 3, 4].map((c) => s.state.marks[c])).toEqual([CROSS, CROSS, EMPTY, CROSS, EMPTY])
+    s.undo()
+    expect([0, 1, 2, 3, 4].map((c) => s.state.marks[c])).toEqual([EMPTY, EMPTY, EMPTY, CROSS, EMPTY])
+  })
+
+  it('a straight drag that ends back on its start takes the start cross back too', () => {
+    const s = make()
+    s.tap(1)
+    s.beginDrag(1)
+    s.lockDrag()
+    for (const c of [2, 3, 2, 1]) s.dragOver(c)
+    expect(s.withdrawDrag()).toBe(true)
+    expect(s.endDrag()).toBeNull()
+    expect([1, 2, 3].map((c) => s.state.marks[c])).toEqual([EMPTY, EMPTY, EMPTY])
+    expect(s.state.history).toHaveLength(0)
+  })
+
   it('a drag that starts on a cross erases crosses', () => {
     const s = make()
     for (const c of [0, 1, 2]) s.tap(c)

@@ -57,7 +57,8 @@ export const HISTORY_LIMIT = 400
 export class GameSession {
   readonly state: SessionState
   autoEliminate: boolean
-  private drag: { mode: DragMode; tx: Transaction; visited: Set<number> } | null = null
+  /** `straight`: the drag keeps to the start cell's row or column (see lockDrag); `at`: the cell it is on. */
+  private drag: { mode: DragMode; tx: Transaction; visited: Set<number>; straight: boolean; at: number } | null = null
   /** The last tap, while it may still turn into a double tap or a drag. */
   private provisional: Transaction | null = null
 
@@ -236,19 +237,64 @@ export class GameSession {
     } else if (this.state.marks[cell] === CROSS) {
       mode = 'erase'
     }
-    this.drag = { mode, tx, visited: new Set([cell]) }
+    this.drag = { mode, tx, visited: new Set([cell]), straight: false, at: cell }
   }
 
-  /** Applies the drag to a cell. Returns true if the cell changed. */
-  dragOver(cell: number): boolean {
+  /**
+   * The drag keeps to the start cell's row or column from now on, so it acts
+   * like a band from the start to the pointer: pulling back undoes what it did
+   * to the cells it leaves (see dragOver).
+   */
+  lockDrag() {
+    if (this.drag) this.drag.straight = true
+  }
+
+  /**
+   * Applies the drag to a cell: 'marked' if the cell changed. On a straight
+   * drag, the marks it made beyond the cell, seen from the start, are undone
+   * first: 'unmarked'. The start cell and marks from before the drag stay.
+   */
+  dragOver(cell: number): 'marked' | 'unmarked' | null {
     const drag = this.drag
-    if (!drag || drag.visited.has(cell)) return false
+    if (!drag) return null
+    drag.at = cell
+    const pulledBack = drag.straight && this.pullBack(drag, cell)
+    if (drag.visited.has(cell)) return pulledBack ? 'unmarked' : null
     drag.visited.add(cell)
     const mark = this.state.marks[cell]
     const before = drag.tx.changes.length
     if (drag.mode === 'cross' && mark === EMPTY && !this.isAutoCrossed(cell)) this.set(drag.tx, cell, CROSS)
     if (drag.mode === 'erase' && mark === CROSS && !this.isAutoCrossed(cell)) this.set(drag.tx, cell, EMPTY)
-    return drag.tx.changes.length > before
+    return pulledBack ? 'unmarked' : drag.tx.changes.length > before ? 'marked' : null
+  }
+
+  /** Undoes the drag's changes outside the span from its start cell to `cell`. True if any were undone. */
+  private pullBack(drag: NonNullable<GameSession['drag']>, cell: number): boolean {
+    const n = this.size
+    const [r0, c0, r1, c1] = [Math.floor(drag.tx.cell / n), drag.tx.cell % n, Math.floor(cell / n), cell % n]
+    // On a row or column, the box the two cells span is the stretch between them.
+    const within = (x: number) => {
+      const [r, c] = [Math.floor(x / n), x % n]
+      return r >= Math.min(r0, r1) && r <= Math.max(r0, r1) && c >= Math.min(c0, c1) && c <= Math.max(c0, c1)
+    }
+    const left = drag.tx.changes.filter((ch) => !within(ch.cell))
+    for (const ch of left) this.state.marks[ch.cell] = ch.from
+    drag.tx.changes = drag.tx.changes.filter((ch) => within(ch.cell))
+    for (const v of [...drag.visited]) if (!within(v)) drag.visited.delete(v)
+    return left.length > 0
+  }
+
+  /**
+   * A straight drag that ends back on its start cell (having pulled back
+   * everything else) takes back the start cell's mark too, so nothing is left.
+   * Call before endDrag. True if that changed the start cell.
+   */
+  withdrawDrag(): boolean {
+    const drag = this.drag
+    if (!drag?.straight || drag.at !== drag.tx.cell || !drag.tx.changes.length) return false
+    this.revert(drag.tx)
+    drag.tx.changes = []
+    return true
   }
 
   endDrag(): Transaction | null {

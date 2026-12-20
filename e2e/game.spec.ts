@@ -71,11 +71,15 @@ test.describe('gestures', () => {
     await expect(page.getByRole('button', { name: 'Undo' })).toBeDisabled()
   })
 
-  test('dragging back over a cell does not toggle it again', async ({ page }) => {
+  test('dragging back along a row undoes its crosses, the start one too if the drag ends there', async ({ page }) => {
     await openGame(page)
     const [a, b, c] = row(2)
-    await drag(page, [a, b, c, b, a])
-    for (const x of [a, b, c]) await expect(crossIn(page, x)).toHaveCount(1)
+    await drag(page, [a, b, c, b])
+    for (const x of [a, b]) await expect(crossIn(page, x)).toHaveCount(1)
+    await expect(crossIn(page, c)).toHaveCount(0)
+    const [d, e, f] = row(3)
+    await drag(page, [d, e, f, e, d])
+    for (const x of [d, e, f]) await expect(crossIn(page, x)).toHaveCount(0)
   })
 })
 

@@ -767,15 +767,31 @@ export const actions = {
     if (press) press.dragged = true
   },
 
+  /** The drag keeps to its row or column: pulling back now undoes its marks. */
+  dragLock() {
+    session.value?.lockDrag()
+  },
+
   dragEnter(cell: number) {
     const s = session.value
     if (!s?.dragging) return
-    if (s.dragOver(cell)) play(s.dragMode === 'erase' ? 'dragErase' : 'drag')
+    const result = s.dragOver(cell)
+    if (!result) return
+    // Pulling back undoes: a crossing drag's undo sounds like erasing, an erasing drag's like crossing.
+    const erases = s.dragMode === 'erase' ? result === 'marked' : result === 'unmarked'
+    play(erases ? 'dragErase' : 'drag')
   },
 
   dragEnd() {
     const s = session.value
-    if (!s?.endDrag()) return
+    if (!s) return
+    // Back on its start cell, a straight drag takes that cell's mark back too,
+    // sounding like the other undos. Nothing is left marked, so no lift sound.
+    if (s.withdrawDrag()) {
+      play(s.dragMode === 'erase' ? 'drag' : 'dragErase')
+      if (press) press.marked = false
+    }
+    if (!s.endDrag()) return
     if (press) press.marked = true
     changed({ except: null })
   },
