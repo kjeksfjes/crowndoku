@@ -34,8 +34,6 @@ const props = defineProps<{
   sheenKey: number
   /** When the sheen starts (ms). */
   sheenDelay: number
-  /** A faded cross: a locked drag is heading for this empty cell. */
-  ghost: boolean
   /** This cell's offset within its region's bounding box, and the box's size, in cells. */
   regionBox: { x: number; y: number; w: number; h: number }
 }>()
@@ -134,11 +132,6 @@ const sheenStyle = computed(() => {
         viewBox="0 0 24 24"
         aria-hidden="true"
       >
-        <path class="cross-lines" d="M6 6l12 12M18 6 6 18" />
-      </svg>
-    </Transition>
-    <Transition name="ghost">
-      <svg v-if="ghost" class="ghost-cross" viewBox="0 0 24 24" aria-hidden="true">
         <path class="cross-lines" d="M6 6l12 12M18 6 6 18" />
       </svg>
     </Transition>
@@ -299,23 +292,6 @@ const sheenStyle = computed(() => {
   transition:
     color 0.5s ease,
     opacity 0.3s;
-}
-/* Where a locked drag is heading: a faint preview of the cross to come. */
-.ghost-cross {
-  width: 100%;
-  height: 100%;
-  color: var(--mark);
-  opacity: 0.25;
-}
-.ghost-enter-active {
-  transition: opacity 0.15s var(--ease-out);
-}
-.ghost-leave-active {
-  transition: opacity 0.2s ease;
-}
-.ghost-enter-from,
-.ghost-leave-to {
-  opacity: 0;
 }
 /* Same size as a manual cross; a little lighter, so player marks still stand out. */
 .cross.is-auto {
