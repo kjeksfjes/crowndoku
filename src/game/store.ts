@@ -1132,6 +1132,8 @@ function bugReport(): string {
     `Device: ${innerWidth}×${innerHeight} @${devicePixelRatio}x · ${matchMedia('(pointer: coarse)').matches ? 'touch' : 'mouse'} · ${matchMedia('(display-mode: standalone)').matches ? 'home screen app' : 'browser'} · ${navigator.language}`,
     navigator.userAgent,
   )
+  const audio = sound.debugInfo()
+  lines.push(`Audio: ${audio.state} · ${audio.contexts} contexts${audio.lastRebuild ? ` · last built: ${audio.lastRebuild}` : ''}`, ...sound.debugLog().map((l) => '  ' + l))
   return lines.join('\n')
 }
 
@@ -1463,11 +1465,15 @@ window.addEventListener('pagehide', () => {
   actions.dragEnd()
   persist()
 })
-// Audio may only start from an activation-triggering gesture: a key, a mouse
-// press or a touch's lift. A touch press is tried too, since some iOS versions
-// allow it and the first tap then sounds at once; if not, the lift starts it.
+// Audio may only start from an activation-triggering input event (HTML): a
+// key other than Escape, a mouse press, or a touch or pen lift.
+function canStartAudio(e: Event): boolean {
+  if (e instanceof PointerEvent) return e.pointerType === 'mouse' ? e.type === 'pointerdown' : e.type === 'pointerup'
+  if (e instanceof KeyboardEvent) return e.key !== 'Escape'
+  return e.type === 'touchend'
+}
 for (const type of ['pointerdown', 'pointerup', 'touchend', 'keydown']) {
-  window.addEventListener(type, () => sound.unlock(), { capture: true, passive: true })
+  window.addEventListener(type, (e) => sound.unlock(canStartAudio(e)), { capture: true, passive: true })
 }
 
 void startLevel(saved.level, pendingRestore)

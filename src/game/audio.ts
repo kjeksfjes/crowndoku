@@ -38,6 +38,8 @@ export type SoundName =
 const WAITING_SOUND_MS = 600
 /** How long a new context counts as starting up (ms); see startingUntil. */
 const STARTUP_GRACE_MS = 1000
+/** How many audio events the bug report keeps. */
+const AUDIO_LOG_SIZE = 60
 /** In a cross's check sound, the pen's landing comes this long after its stroke (s). */
 const CHECK_GAP = 0.032
 /** The same in a drag, where the checks follow each other quickly. */
@@ -132,25 +134,36 @@ class SoundEngine {
   private contextsCreated = 0
   /**
    * Until then a context just built may still be starting (iOS takes a moment
-   * after the gesture): sounds are scheduled on it and play once it runs, and
-   * it isn't rebuilt for not running yet.
+   * after the gesture), so it is resumed rather than rebuilt for not running yet.
    */
   private startingUntil = 0
   /**
-   * A sound made while there was no running context to play it: a tap sounds
-   * on the press, but audio can only start on the lift. Played when the
-   * context is built, if that comes soon enough to still belong to the press.
+   * The latest sound made while no context was running: a tap sounds on the
+   * press, but audio can only start on the lift. Played once the context runs,
+   * if that comes soon enough to still belong to the press. Only the latest is
+   * kept, so sounds made while audio couldn't start never pile up and play at once.
    */
   private waiting: { name: SoundName; step: number; at: number } | null = null
-  /**
-   * When the context was built (performance.now) and its clock then. A context
-   * that is starting has a clock that stands still, so sounds made meanwhile are
-   * placed by the real time since the build: they keep their spacing instead of
-   * all playing at once when it starts.
-   */
-  private builtAt = 0
-  private builtClock = 0
+  /** The current context has run: it was started by a gesture, so the system may let it resume without one. */
+  private everRan = false
   private lastRebuild = ''
+  /** Recent audio events for the bug report, oldest first: when (performance.now) and what. */
+  private events: { at: number; text: string }[] = []
+
+  constructor() {
+    if (typeof document === 'undefined') return
+    document.addEventListener('visibilitychange', () => {
+      this.note(`page ${document.visibilityState}`)
+      if (document.visibilityState === 'visible') this.tryResume('page shown')
+    })
+  }
+
+  /** Logs an event with the context's state and clock then. */
+  private note(text: string) {
+    const c = this.ctx
+    this.events.push({ at: performance.now(), text: c ? `${text} · #${this.contextsCreated} ${c.state} clock ${c.currentTime.toFixed(3)}` : `${text} · no context` })
+    if (this.events.length > AUDIO_LOG_SIZE) this.events.shift()
+  }
 
   setVolume(v: number) {
     this.volume = v
@@ -163,21 +176,27 @@ class SoundEngine {
   }
 
   /**
-   * Call on every press and lift. Only some gestures may start audio (a key, a
-   * mouse press, a touch's lift; a touch press only on some iOS versions), so a
-   * context built on a touch press may wait for the lift, which resumes it.
+   * Call on every press and lift. `canStart`: the input may start audio (a
+   * key, a mouse press, a touch's lift). A touch press can't, and on iOS
+   * neither can the lift that ends a drag, so a drag after a reload or a
+   * pause stays silent until the next tap; nothing is built for it meanwhile,
+   * though a context the system paused is asked to resume, which may be
+   * allowed without a gesture since it ran before.
    *
    * A context that is neither running nor just built is replaced rather than
    * resumed: a context created inside a gesture starts running, while resume()
    * on an interrupted iOS context doesn't reliably take.
    */
-  unlock() {
+  unlock(canStart: boolean) {
     if (!this.enabled) return
-    if (!this.ctx) return this.build('first gesture')
     // 'interrupted' is a non-standard iOS state; treat anything but running alike.
-    if (this.ctx.state === 'running') return
-    if (this.isStarting()) void this.ctx.resume().catch(() => {})
-    else this.build(`was ${this.ctx.state}`)
+    if (this.ctx?.state === 'running') return
+    if (!canStart) return this.tryResume('press')
+    if (!this.ctx) return this.build('first gesture')
+    if (this.isStarting()) {
+      this.note('unlock: resume while starting')
+      void this.ctx.resume().catch(() => {})
+    } else this.build(`was ${this.ctx.state}`)
   }
 
   private build(reason: string) {
@@ -185,7 +204,15 @@ class SoundEngine {
     if (!Ctor) return
     // Closing a context the system already tore down can reject; it is gone either way.
     this.ctx?.close().catch(() => {})
-    this.ctx = new Ctor()
+    const ctx = new Ctor()
+    this.ctx = ctx
+    const id = this.contextsCreated + 1
+    this.everRan = ctx.state === 'running'
+    ctx.addEventListener('statechange', () => {
+      this.note(`#${id} now ${ctx.state}`)
+      if (ctx === this.ctx && ctx.state === 'running') this.everRan = true
+      if (ctx === this.ctx) this.playWaiting()
+    })
     this.master = this.ctx.createGain()
     this.master.gain.value = this.masterLevel()
     this.master.connect(this.ctx.destination)
@@ -193,17 +220,35 @@ class SoundEngine {
     this.noiseBuffer = this.buildNoise(this.ctx)
     this.contextsCreated++
     this.lastRebuild = reason
-    this.builtAt = performance.now()
-    this.builtClock = this.ctx.currentTime
     if (this.ctx.state !== 'running') void this.ctx.resume().catch(() => {})
     this.startingUntil = performance.now() + STARTUP_GRACE_MS
+    this.note(`build (${reason})`)
+    this.playWaiting()
+  }
+
+  /** Asks a context that ran before and was paused (not one never started) to run again. */
+  private tryResume(why: string) {
+    if (!this.ctx || this.ctx.state === 'running' || this.ctx.state === 'closed' || !this.everRan) return
+    this.note(`resume (${why})`)
+    void this.ctx.resume().catch(() => {})
+  }
+
+  /** Plays the waiting sound once the context runs, if it is recent enough. */
+  private playWaiting() {
     const w = this.waiting
+    if (!w || this.ctx?.state !== 'running') return
     this.waiting = null
-    if (w && performance.now() - w.at <= WAITING_SOUND_MS) this.play(w.name, w.step)
+    if (performance.now() - w.at <= WAITING_SOUND_MS) this.play(w.name, w.step)
   }
 
   private isStarting() {
     return performance.now() < this.startingUntil
+  }
+
+  /** The event log for the bug report, newest last, each with how long ago it was. */
+  debugLog(): string[] {
+    const now = performance.now()
+    return this.events.map((e) => `${((now - e.at) / 1000).toFixed(2).padStart(7)} s ago  ${e.text}`)
   }
 
   /** Snapshot for the dev panel. */
@@ -292,12 +337,13 @@ class SoundEngine {
    */
   play(name: SoundName, step = 0) {
     if (!this.enabled) return
-    if (!this.ctx || !this.master || (this.ctx.state !== 'running' && !this.isStarting())) {
+    if (!this.ctx || !this.master || this.ctx.state !== 'running') {
       this.waiting = { name, step, at: performance.now() }
+      this.note(`${name}: waits`)
       return
     }
-    const clock = this.ctx.state === 'running' ? this.ctx.currentTime : this.builtClock + (performance.now() - this.builtAt) / 1000
-    const t = clock + 0.005
+    this.note(name)
+    const t = this.ctx.currentTime + 0.005
     const { ticks, dragGap } = MARKS[this.preset]
     // Marks: paced the same in both sets, voiced by the set.
     switch (name) {

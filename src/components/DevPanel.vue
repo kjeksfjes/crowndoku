@@ -114,7 +114,7 @@ const AUDITION: { label: string; play: () => void }[] = [
 ]
 
 function audition(play: () => void) {
-  sound.unlock()
+  sound.unlock(true)
   play()
   audio.value = sound.debugInfo()
 }
