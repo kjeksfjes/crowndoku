@@ -36,6 +36,13 @@ export type SoundName =
 
 /** How long a sound may wait for the audio to start and still play (ms): about one press. */
 const WAITING_SOUND_MS = 600
+/**
+ * A running context whose clock hasn't moved for this long (ms) is dead: after
+ * an interruption (the lock screen) iOS can bring one back "running" with its
+ * clock stopped, so nothing scheduled on it ever plays. A live clock moves
+ * every few milliseconds.
+ */
+const STALLED_CLOCK_MS = 300
 /** How long a new context counts as starting up (ms); see startingUntil. */
 const STARTUP_GRACE_MS = 1000
 /** How many audio events the bug report keeps. */
@@ -146,6 +153,8 @@ class SoundEngine {
   private waiting: { name: SoundName; step: number; at: number } | null = null
   /** The current context has run: it was started by a gesture, so the system may let it resume without one. */
   private everRan = false
+  /** The clock as last seen to move, and when (performance.now); restarted when the context or the page changes state. */
+  private clockSeen = { clock: 0, at: 0 }
   private lastRebuild = ''
   /** Recent audio events for the bug report, oldest first: when (performance.now) and what. */
   private events: { at: number; text: string }[] = []
@@ -154,7 +163,9 @@ class SoundEngine {
     if (typeof document === 'undefined') return
     document.addEventListener('visibilitychange', () => {
       this.note(`page ${document.visibilityState}`)
-      if (document.visibilityState === 'visible') this.tryResume('page shown')
+      if (document.visibilityState !== 'visible') return
+      this.restartClockWatch()
+      this.tryResume('page shown')
     })
   }
 
@@ -189,10 +200,12 @@ class SoundEngine {
    */
   unlock(canStart: boolean) {
     if (!this.enabled) return
+    const stalled = this.isStalled()
     // 'interrupted' is a non-standard iOS state; treat anything but running alike.
-    if (this.ctx?.state === 'running') return
+    if (this.ctx?.state === 'running' && !stalled) return
     if (!canStart) return this.tryResume('press')
     if (!this.ctx) return this.build('first gesture')
+    if (stalled) return this.build('clock stalled')
     if (this.isStarting()) {
       this.note('unlock: resume while starting')
       void this.ctx.resume().catch(() => {})
@@ -210,8 +223,10 @@ class SoundEngine {
     this.everRan = ctx.state === 'running'
     ctx.addEventListener('statechange', () => {
       this.note(`#${id} now ${ctx.state}`)
-      if (ctx === this.ctx && ctx.state === 'running') this.everRan = true
-      if (ctx === this.ctx) this.playWaiting()
+      if (ctx !== this.ctx) return
+      if (ctx.state === 'running') this.everRan = true
+      this.restartClockWatch()
+      this.playWaiting()
     })
     this.master = this.ctx.createGain()
     this.master.gain.value = this.masterLevel()
@@ -222,8 +237,26 @@ class SoundEngine {
     this.lastRebuild = reason
     if (this.ctx.state !== 'running') void this.ctx.resume().catch(() => {})
     this.startingUntil = performance.now() + STARTUP_GRACE_MS
+    this.restartClockWatch()
     this.note(`build (${reason})`)
     this.playWaiting()
+  }
+
+  /** Running in name only: the clock has stood still too long. */
+  private isStalled(): boolean {
+    const c = this.ctx
+    if (!c || c.state !== 'running') return false
+    const now = performance.now()
+    if (c.currentTime !== this.clockSeen.clock) {
+      this.clockSeen = { clock: c.currentTime, at: now }
+      return false
+    }
+    return now - this.clockSeen.at > STALLED_CLOCK_MS
+  }
+
+  /** The clock may rightly stand still until now (starting, paused, page hidden): watch it afresh. */
+  private restartClockWatch() {
+    this.clockSeen = { clock: this.ctx?.currentTime ?? 0, at: performance.now() }
   }
 
   /** Asks a context that ran before and was paused (not one never started) to run again. */
@@ -337,9 +370,10 @@ class SoundEngine {
    */
   play(name: SoundName, step = 0) {
     if (!this.enabled) return
-    if (!this.ctx || !this.master || this.ctx.state !== 'running') {
+    const stalled = this.isStalled()
+    if (!this.ctx || !this.master || this.ctx.state !== 'running' || stalled) {
       this.waiting = { name, step, at: performance.now() }
-      this.note(`${name}: waits`)
+      this.note(`${name}: waits${stalled ? ' (clock stalled)' : ''}`)
       return
     }
     this.note(name)
